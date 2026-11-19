@@ -513,6 +513,12 @@
   "freeBusy": {
     "title": "Availability",
     "me": "Me",
+    "busy": "Busy",
+    "tentative": "Maybe",
+    "free": "Free",
+    "selectTime": "Choose a time (arrow keys: 15 minutes)",
+    "detailsUnavailable": "Private or unavailable title",
+    "loading": "Loading availability",
     "privateCalendar": "Private agenda or not found"
   },
   "calendarPage": {

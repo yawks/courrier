@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, type CSSProperties } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { CalendarEvent } from '../../../shared/types';
+import { CalendarConfig, CalendarEvent } from '../../../shared/types';
+import { findSharedAttendeeCalendar } from '../utils/sharedCalendars';
 import { ContactAvatar } from '../../mail/components/ContactAvatar';
 
 interface AttendeeEntry {
@@ -14,6 +15,7 @@ interface Props {
   value: AttendeeEntry[];
   onChange: (attendees: AttendeeEntry[]) => void;
   allEvents: CalendarEvent[];
+  calendars?: CalendarConfig[];
 }
 
 function buildSuggestions(allEvents: CalendarEvent[]): AttendeeEntry[] {
@@ -37,7 +39,7 @@ function buildSuggestions(allEvents: CalendarEvent[]): AttendeeEntry[] {
     .map(([email, { name }]) => ({ email, name }));
 }
 
-export default function AttendeeInput({ value, onChange, allEvents }: Props) {
+export default function AttendeeInput({ value, onChange, allEvents, calendars = [] }: Props) {
   const { t } = useTranslation();
   const [inputValue, setInputValue] = useState('');
   const [open, setOpen] = useState(false);
@@ -167,16 +169,20 @@ export default function AttendeeInput({ value, onChange, allEvents }: Props) {
       </div>
       {value.length > 0 && (
         <div className="attendee-chips">
-          {value.map((a) => (
-            <div key={a.email} className="attendee-chip">
+          {value.map((a) => {
+            const calendar = findSharedAttendeeCalendar(calendars, a.email);
+            const name = calendar?.name.trim() || a.name || a.email;
+            return (
+            <div key={a.email} className={`attendee-chip${calendar ? ' attendee-chip--calendar' : ''}`}
+              style={calendar ? { '--attendee-calendar-color': calendar.color } as CSSProperties : undefined}>
               <div className="attendee-chip-text">
-                <span className="attendee-chip-label">{a.name ?? a.email}</span>
-                {a.name && <span className="attendee-chip-email">{a.email}</span>}
+                <span className="attendee-chip-label">{name}</span>
+                {name !== a.email && <span className="attendee-chip-email">{a.email}</span>}
               </div>
               <button
                 type="button"
                 className="attendee-chip-role btn-ghost"
-                aria-label={t('attendeeInput.optionalFor', { name: a.name ?? a.email })}
+                aria-label={t('attendeeInput.optionalFor', { name })}
                 aria-pressed={!!a.optional}
                 onClick={() => onChange(value.map(entry => entry.email === a.email ? { ...entry, optional: !entry.optional } : entry))}
               >
@@ -186,12 +192,12 @@ export default function AttendeeInput({ value, onChange, allEvents }: Props) {
                 type="button"
                 className="attendee-chip-remove"
                 onClick={() => removeAttendee(a.email)}
-                aria-label={t('attendeeInput.remove', { name: a.name ?? a.email })}
+                aria-label={t('attendeeInput.remove', { name })}
               >
                 <X size={12} />
               </button>
             </div>
-          ))}
+          ); })}
         </div>
       )}
     </div>

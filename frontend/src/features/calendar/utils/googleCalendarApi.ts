@@ -1,4 +1,5 @@
 import { validateEventOptions } from './eventOptions';
+import { calendarFreeBusy } from './freeBusy';
 import { t } from 'i18next';
 import { anchorSeriesDates } from './seriesDates';
 import { CalendarEvent, CalendarConfig, CreateEventPayload } from '../../../shared/types';
@@ -210,10 +211,12 @@ interface FreeBusyApiResponse {
 export interface FreeBusySlot {
   start: Date;
   end: Date;
+  title?: string;
 }
 
 export interface FreeBusyResult {
   busy: FreeBusySlot[];
+  tentative?: FreeBusySlot[];
   /** true if the calendar could not be queried (private or not found) */
   unavailable: boolean;
 }
@@ -457,6 +460,46 @@ export async function queryFreeBusy(
     };
   }
   return result;
+}
+
+/** Detailed calendars when permitted, with privacy-preserving availability fallback. */
+export async function queryAttendeeFreeBusy(
+  token: string, emails: string[], timeMin: Date, timeMax: Date,
+): Promise<Record<string, FreeBusyResult>> {
+  const entries = await Promise.all(emails.map(async email => {
+    try {
+      const events: CalendarEvent[] = [];
+      let pageToken: string | undefined;
+      do {
+        const params = new URLSearchParams({
+          timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString(),
+          singleEvents: 'true', maxResults: '2500', ...(pageToken ? { pageToken } : {}),
+        });
+        const page = await gFetch<GoogleEventList>(token, `/calendars/${encodeURIComponent(email)}/events?${params}`);
+        for (const item of page.items ?? []) {
+          // The viewer's RSVP (Google's "self") is not necessarily this attendee's RSVP.
+          const attendee = item.attendees?.find(a => a.email.toLowerCase() === email.toLowerCase());
+          const event = googleEventToCalendarEvent(item, { id: email } as CalendarConfig);
+          if (!event) continue;
+          event.isDeclined = attendee?.responseStatus === 'declined';
+          event.isUnaccepted = item.status === 'tentative' || (!!attendee && !attendee.organizer && ['needsAction', 'tentative'].includes(attendee.responseStatus));
+          event.selfRsvpStatus = attendee ? mapResponseStatus(attendee.responseStatus) : undefined;
+          event.title = item.visibility === 'private' || item.visibility === 'confidential' ? '' : item.summary ?? '';
+          events.push(event);
+        }
+        pageToken = page.nextPageToken;
+      } while (pageToken);
+      return [email, calendarFreeBusy(events, timeMin, timeMax)] as const;
+    } catch {
+      try {
+        const fallback = await queryFreeBusy(token, [email], timeMin, timeMax);
+        return [email, fallback[email]] as const;
+      } catch {
+        return [email, { busy: [], unavailable: true }] as const;
+      }
+    }
+  }));
+  return Object.fromEntries(entries);
 }
 
 export async function respondToGoogleEvent(

@@ -5,6 +5,11 @@ interface EwsFreeBusySlot {
   start: string;
   end: string;
   busy_type: string; // "Busy" | "Tentative" | "OOF"
+  subject?: string;
+}
+
+function displaySlot(slot: EwsFreeBusySlot) {
+  return { start: new Date(slot.start), end: new Date(slot.end), title: slot.subject };
 }
 
 export async function queryEWSFreeBusy(
@@ -30,19 +35,15 @@ export async function queryEWSFreeBusy(
 
   const result: Record<string, FreeBusyResult> = {};
   for (const email of emails) {
+    // EWS availability does not expose IsAllDayEvent: never guess it from duration.
     const slots = raw[email] ?? [];
     result[email] = {
       busy: slots
         .filter((s) => s.busy_type === 'Busy' || s.busy_type === 'OOF')
-        .map((s) => ({ start: new Date(s.start), end: new Date(s.end) })),
-      unavailable: false,
+        .map(displaySlot),
+      tentative: slots.filter(s => s.busy_type === 'Tentative').map(displaySlot),
+      unavailable: !raw[email],
     };
-    // Tentative slots are exposed separately — reuse busy array with tentative marker via the
-    // FreeBusyRow tentative field in CreateEventModal
-    (result[email] as FreeBusyResult & { tentative?: Array<{ start: Date; end: Date }> }).tentative =
-      slots
-        .filter((s) => s.busy_type === 'Tentative')
-        .map((s) => ({ start: new Date(s.start), end: new Date(s.end) }));
   }
   return result;
 }

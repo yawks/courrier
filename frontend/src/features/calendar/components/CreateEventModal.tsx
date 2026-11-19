@@ -2,9 +2,11 @@ import { CalendarConfig, CalendarEvent, CreateEventPayload } from '../../../shar
 import { CalendarDays, ChevronDown, Clock, MapPin, Tag, AlignLeft, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import FreeBusyGrid, { FreeBusyRow } from './FreeBusyGrid';
-import { FreeBusyResult, queryFreeBusy } from '../utils/googleCalendarApi';
+import { FreeBusyResult, queryAttendeeFreeBusy } from '../utils/googleCalendarApi';
+import { calendarFreeBusy } from '../utils/freeBusy';
+import { findSharedAttendeeCalendar } from '../utils/sharedCalendars';
 
-import { eventMarkers, eventOptions, isFreeEvent } from '../utils/eventOptions';
+import { eventMarkers, eventOptions } from '../utils/eventOptions';
 import RecurrenceEditor from './RecurrenceEditor';
 import AttendeeInput from './AttendeeInput';
 import { getDefaultCalendarId } from '../store/defaultCalendarStore';
@@ -20,7 +22,9 @@ export type EditRecurringScope = 'this' | 'future';
 interface Props {
   readonly initialStart: string;
   readonly initialEnd: string;
+  readonly initialAttendees?: CreateEventPayload['attendees'];
   readonly writableCalendars: CalendarConfig[];
+  readonly calendars?: CalendarConfig[];
   readonly allEvents: CalendarEvent[];
   /** When provided, the modal operates in edit mode */
   readonly editEvent?: CalendarEvent;
@@ -48,7 +52,7 @@ function toDateLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export default function CreateEventModal({ initialStart, initialEnd, writableCalendars, allEvents, editEvent, onSubmit, onClose, getValidToken, getExchangeRefreshToken, getExchangeToken, loadRecurrence }: Props) {
+export default function CreateEventModal({ initialStart, initialEnd, initialAttendees, writableCalendars, calendars = writableCalendars, allEvents, editEvent, onSubmit, onClose, getValidToken, getExchangeRefreshToken, getExchangeToken, loadRecurrence }: Props) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const descriptionEditorRef = useRef<MailEditorHandle>(null);
@@ -82,9 +86,9 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
     return writableCalendars[0]?.id ?? '';
   });
   const [attendees, setAttendees] = useState<NonNullable<CreateEventPayload['attendees']>>(
-    editEvent?.attendees
+    () => editEvent ? editEvent.attendees
       ?.filter((a) => a.email && !a.email.startsWith('/O='))
-      .map((a) => ({ email: a.email, name: a.name, optional: a.optional })) ?? []
+      .map((a) => ({ email: a.email, name: a.name, optional: a.optional })) ?? [] : initialAttendees ?? []
   );
   const [currentRule, setCurrentRule] = useState<string | null>(null);
   const [recurrenceLoading, setRecurrenceLoading] = useState(false);
@@ -101,6 +105,7 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
   const [editingRecurrence, setEditingRecurrence] = useState(false);
   const [recurrence, setRecurrence] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [savingScope, setSavingScope] = useState<EditRecurringScope>();
   const [error, setError] = useState('');
   const [showTagDropdown, setShowTagDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -161,9 +166,8 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
   // But we can use EWS-based free/busy as fallback.
   const showFreeBusy = (isGoogleCalendar || isExchangeCalendar) && !specialGoogleEvent && !isAllday && attendees.length > 0;
 
-  // "Me" busy slots — computed locally from allEvents so ALL synced calendars are included
-  // (Google, ICS, Nextcloud, etc.)
-  const selfBusySlots = useMemo((): { busy: Array<{ start: Date; end: Date }>; tentative: Array<{ start: Date; end: Date }> } => {
+  // "Me" reflects only the calendar selected in this modal.
+  const selfBusySlots = useMemo(() => {
     const eventDate = new Date(start);
     if (Number.isNaN(eventDate.getTime())) return { busy: [], tentative: [] };
 
@@ -172,39 +176,19 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
     const dayEnd = new Date(eventDate);
     dayEnd.setHours(23, 59, 59, 999);
 
-    const busy: Array<{ start: Date; end: Date }> = [];
-    const tentative: Array<{ start: Date; end: Date }> = [];
-
-    for (const ev of allEvents) {
-      if (ev.isAllday || isFreeEvent(ev)) continue;
-      if (ev.isDeclined) continue;
-
-      const evStart = new Date(ev.start);
-      const evEnd = new Date(ev.end);
-      if (Number.isNaN(evStart.getTime()) || Number.isNaN(evEnd.getTime())) continue;
-      if (evStart >= dayEnd || evEnd <= dayStart) continue;
-
-      const slot = { start: evStart, end: evEnd };
-      if (ev.isUnaccepted || ev.availability === 'Tentative') {
-        tentative.push(slot);
-      } else {
-        busy.push(slot);
-      }
-    }
-
-    return { busy, tentative };
-  }, [allEvents, start]);
+    return calendarFreeBusy(allEvents.filter(event => event.calendarId === calendarId), dayStart, dayEnd, editEvent?.id);
+  }, [allEvents, calendarId, start, editEvent?.id]);
 
   // Query freebusy for attendees only (self is covered by allEvents above)
   useEffect(() => {
+    setFreeBusyData({});
+    setFreeBusyLoading(false);
     if (!showFreeBusy || attendees.length === 0) return;
+    let cancelled = false;
 
     const timer = setTimeout(async () => {
       const startDate = new Date(start);
-      if (Number.isNaN(startDate.getTime())) {
-        console.log('[FreeBusy] invalid start date, skipping');
-        return;
-      }
+      if (Number.isNaN(startDate.getTime())) return;
 
       const dayStart = new Date(startDate);
       dayStart.setHours(0, 0, 0, 0);
@@ -213,53 +197,29 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
 
       const ownerEmail = selectedCalendar?.ownerEmail;
       const emails = attendees.map((a) => a.email).filter((e) => e !== ownerEmail);
-      console.log('[FreeBusy] trigger', {
-        calendarType: selectedCalendar?.type,
-        isGoogleCalendar,
-        isExchangeCalendar,
-        googleAccountId: selectedCalendar?.googleAccountId,
-        exchangeAccountId: selectedCalendar?.exchangeAccountId,
-        hasGetValidToken: !!getValidToken,
-        hasGetExchangeRefreshToken: !!getExchangeRefreshToken,
-        ownerEmail,
-        attendees: attendees.map((a) => a.email),
-        emails,
-        dayStart,
-        dayEnd,
-      });
-      console.log('[FreeBusy] showFreeBusy=', showFreeBusy);
-      if (emails.length === 0) {
-        console.log('[FreeBusy] no emails to query (all filtered as owner)');
-        return;
-      }
+      if (emails.length === 0) return;
 
       setFreeBusyLoading(true);
       try {
         if (isGoogleCalendar && selectedCalendar?.googleAccountId && getValidToken) {
           const token = await getValidToken(selectedCalendar.googleAccountId);
-          console.log('[FreeBusy] Google token obtained:', !!token);
           if (!token) return;
-          const data = await queryFreeBusy(token, emails, dayStart, dayEnd);
-          console.log('[FreeBusy] Google result:', data);
-          setFreeBusyData(data);
+          const data = await queryAttendeeFreeBusy(token, emails, dayStart, dayEnd);
+          if (!cancelled) setFreeBusyData(data);
         } else if (isExchangeCalendar && selectedCalendar?.exchangeAccountId && getExchangeRefreshToken) {
           const refreshToken = getExchangeRefreshToken(selectedCalendar.exchangeAccountId);
-          console.log('[FreeBusy] Exchange refresh token obtained:', !!refreshToken);
           if (!refreshToken) return;
           const data = await queryEWSFreeBusy(refreshToken, emails, dayStart, dayEnd, selectedCalendar?.ownerEmail);
-          console.log('[FreeBusy] Exchange result:', data);
-          setFreeBusyData(data);
-        } else {
-          console.log('[FreeBusy] no branch matched — conditions not met');
+          if (!cancelled) setFreeBusyData(data);
         }
-      } catch (err) {
-        console.error('[FreeBusy] error:', err);
+      } catch {
+        if (!cancelled) setFreeBusyData(Object.fromEntries(emails.map(email => [email, { busy: [], unavailable: true }])));
       } finally {
-        setFreeBusyLoading(false);
+        if (!cancelled) setFreeBusyLoading(false);
       }
     }, 600);
 
-    return () => clearTimeout(timer);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [showFreeBusy, attendees, start, isGoogleCalendar, isExchangeCalendar, selectedCalendar?.googleAccountId, selectedCalendar?.exchangeAccountId, selectedCalendar?.ownerEmail, getValidToken, getExchangeRefreshToken]);
 
   // Reset freebusy data when calendar changes away from a supported type
@@ -287,12 +247,13 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
     const ownerEmail = selectedCalendar?.ownerEmail;
     const rows: FreeBusyRow[] = [];
 
-    // Self row — always shown, computed from allEvents (all synced calendars)
+    // Self row — always shown, computed from the selected calendar's events.
     rows.push({
       email: ownerEmail ?? 'self',
       label: t('freeBusy.me'),
+      color: selectedCalendar?.color,
       busy: selfBusySlots.busy,
-      tentative: selfBusySlots.tentative,
+      tentative: selfBusySlots.tentative ?? [],
       unavailable: false,
       isSelf: true,
     });
@@ -301,21 +262,22 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
     for (const attendee of attendees) {
       if (attendee.email === ownerEmail) continue;
       const data = freeBusyData[attendee.email];
-      const tentativeSlots = data
-        ? ((data as FreeBusyResult & { tentative?: Array<{ start: Date; end: Date }> }).tentative ?? [])
-        : [];
+      const tentativeSlots = data?.tentative ?? [];
+      const sharedCalendar = findSharedAttendeeCalendar(calendars, attendee.email);
+      const configuredName = sharedCalendar?.name.trim();
       rows.push({
         email: attendee.email,
-        label: attendee.name ?? attendee.email,
+        label: configuredName || attendee.name || attendee.email,
+        color: sharedCalendar?.color,
         busy: data?.busy ?? [],
         tentative: tentativeSlots,
-        unavailable: data?.unavailable ?? false,
+        unavailable: data?.unavailable ?? true,
         isSelf: false,
       });
     }
 
     return rows;
-  }, [selfBusySlots.busy, selfBusySlots.tentative, freeBusyData, attendees, selectedCalendar?.ownerEmail, t]);
+  }, [selfBusySlots.busy, selfBusySlots.tentative, freeBusyData, attendees, calendars, selectedCalendar?.ownerEmail, selectedCalendar?.color, t]);
 
   function handleSelectTime(newStart: Date) {
     const currentStart = new Date(start);
@@ -362,6 +324,7 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
     const endIso   = isAllday ? endDate   : new Date(end).toISOString();
 
     submitInFlight.current = true;
+    setSavingScope(scope);
     setSaving(true);
     setError('');
     try {
@@ -558,7 +521,7 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
                 <Users className="event-editor-row-icon" size={20} aria-hidden="true" />
                 {t('createEvent.attendees')} <span className="event-editor-field-hint">{t('createEvent.optional')}</span>
               </label>
-              <AttendeeInput value={attendees} onChange={setAttendees} allEvents={allEvents} />
+              <AttendeeInput value={attendees} onChange={setAttendees} allEvents={allEvents} calendars={calendars} />
             </div>}
 
             {/* Free/busy grid — only for Google calendars with attendees */}
@@ -742,15 +705,15 @@ export default function CreateEventModal({ initialStart, initialEnd, writableCal
             <div className="config-edit-actions">
               {isEditing && editEvent?.isRecurringInstance ? (
                 <>
-                  <button type="button" className="btn-primary" disabled={saving || editingRecurrence || !title.trim() || recurrence !== undefined} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) void handleSubmit(e, 'this'); }}>
-                    {saving ? t('createEvent.savingEdit') : t('recurringChoice.saveThisEvent')}
+                  <button type="button" className="btn-primary" aria-busy={saving && savingScope === 'this'} disabled={saving || editingRecurrence || !title.trim() || recurrence !== undefined} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) void handleSubmit(e, 'this'); }}>
+                    {saving && savingScope === 'this' ? t('createEvent.savingEdit') : t('recurringChoice.saveThisEvent')}
                   </button>
-                  <button type="button" className="btn-primary" disabled={saving || editingRecurrence || !title.trim()} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) void handleSubmit(e, 'future'); }}>
-                    {saving ? t('createEvent.savingEdit') : t('recurringChoice.saveFutureEvents')}
+                  <button type="button" className="btn-primary" aria-busy={saving && savingScope === 'future'} disabled={saving || editingRecurrence || !title.trim()} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) void handleSubmit(e, 'future'); }}>
+                    {saving && savingScope === 'future' ? t('createEvent.savingEdit') : t('recurringChoice.saveFutureEvents')}
                   </button>
                 </>
               ) : (
-                <button type="submit" className="btn-primary" disabled={saving || editingRecurrence || !title.trim()}>
+                <button type="submit" className="btn-primary" aria-busy={saving} disabled={saving || editingRecurrence || !title.trim()}>
                   {submitLabel}
                 </button>
               )}

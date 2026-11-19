@@ -10,6 +10,22 @@ export const OTHER_CALENDARS_GROUP = 'other-calendars';
 export const isCalendarWritable = (cal?: CalendarConfig | null) => !!cal && !cal.shared && !cal.readOnly && ['google', 'exchange', 'nextcloud'].includes(cal.type ?? 'ics');
 export const calendarGroupId = (cal: CalendarConfig) => cal.shared ? OTHER_CALENDARS_GROUP : cal.groupId ?? 'default';
 
+export function findSharedAttendeeCalendar(calendars: readonly CalendarConfig[], email: string): CalendarConfig | undefined {
+  const matches = calendars.filter(calendar =>
+    calendar.shared?.ownerEmail.trim().toLowerCase() === email.trim().toLowerCase());
+  return matches.find(calendar => calendar.visible) ?? matches[0];
+}
+
+export function visibleSharedAttendees(calendars: CalendarConfig[]) {
+  const seen = new Set<string>();
+  return calendars.flatMap(calendar => {
+    const email = calendar.shared?.ownerEmail?.trim();
+    if (!calendar.visible || !email || !/^[^\s@]+@[^\s@]+$/.test(email) || seen.has(email.toLowerCase())) return [];
+    seen.add(email.toLowerCase());
+    return [{ email }];
+  });
+}
+
 export interface SharedCalendarSource {
   id: string;
   type: 'google' | 'exchange' | 'nextcloud';

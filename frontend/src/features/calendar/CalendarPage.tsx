@@ -20,7 +20,7 @@ import Sidebar from './components/Sidebar';
 import { useCalendarLogic } from './hooks/useCalendarLogic';
 import { UNTAGGED_HIGHLIGHT, formatDateLabel, DARK_THEME, LIGHT_THEME, toTUIEvents, escapeCalendarText, getViewRange, formatTime } from './utils/calendarUtils';
 
-import { isCalendarWritable } from './utils/sharedCalendars';
+import { isCalendarWritable, visibleSharedAttendees } from './utils/sharedCalendars';
 
 import EventCreationStatus from './components/EventCreationStatus';
 
@@ -508,8 +508,10 @@ export default function CalendarPage() {
       {createModalState && writableCalendars.length > 0 && (
         <CreateEventModal
           initialStart={createModalState.start}
+          initialAttendees={visibleSharedAttendees(calendars)}
           initialEnd={createModalState.end}
           writableCalendars={writableCalendars}
+          calendars={calendars}
           allEvents={events}
           onSubmit={async (payload) => { await handleSaveEvent(payload); }}
           onClose={() => {
@@ -535,6 +537,7 @@ export default function CalendarPage() {
           initialStart={editEvent.start}
           initialEnd={editEvent.end}
           writableCalendars={writableCalendars}
+          calendars={calendars}
           allEvents={events}
           editEvent={editEvent}
           loadRecurrence={loadEventRecurrence}

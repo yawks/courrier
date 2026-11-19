@@ -3,10 +3,35 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import AttendeeInput from './AttendeeInput';
-import type { CreateEventPayload } from '../../../shared/types';
+import type { CalendarConfig, CreateEventPayload } from '../../../shared/types';
 import i18n from '../../../i18n';
 
 vi.mock('../../mail/components/ContactAvatar', () => ({ ContactAvatar: () => null }));
+
+it('uses the Other Calendar name and color without modifying the attendee payload', async () => {
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  const changed = vi.fn();
+  const value = [{ email: 'colleague@example.test', name: 'Contact name' }, { email: 'guest@example.test' }];
+  const calendar: CalendarConfig = {
+    id: 'shared', name: 'Custom calendar name', color: '#336699', visible: true, url: '',
+    shared: { ownerEmail: ' COLLEAGUE@example.test ' },
+  };
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<AttendeeInput value={value} allEvents={[]} calendars={[calendar]} onChange={changed} />));
+    const chips = host.querySelectorAll<HTMLElement>('.attendee-chip');
+    expect(chips[0].querySelector('.attendee-chip-label')?.textContent).toBe(calendar.name);
+    expect(chips[0].style.getPropertyValue('--attendee-calendar-color')).toBe(calendar.color);
+    expect(chips[0].querySelector('.attendee-chip-email')?.textContent).toBe(value[0].email);
+    expect(chips[1].classList.contains('attendee-chip--calendar')).toBe(false);
+    expect(chips[0].querySelector('.attendee-chip-remove')?.getAttribute('aria-label')).toContain(calendar.name);
+    await act(async () => chips[0].querySelector<HTMLButtonElement>('.attendee-chip-role')!.click());
+    expect(changed).toHaveBeenLastCalledWith([{ ...value[0], optional: true }, value[1]]);
+    await act(async () => chips[0].querySelector<HTMLButtonElement>('.attendee-chip-remove')!.click());
+    expect(changed).toHaveBeenLastCalledWith([value[1]]);
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});
 
 it.each(['fr', 'en'])('toggles a guest role without duplication and preserves other guests (%s)', async language => {
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;

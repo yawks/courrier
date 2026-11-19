@@ -513,6 +513,12 @@
   "freeBusy": {
     "title": "Disponibilités",
     "me": "Moi",
+    "busy": "Occupé",
+    "tentative": "Peut-être",
+    "free": "Libre",
+    "selectTime": "Choisir un horaire (flèches : 15 minutes)",
+    "detailsUnavailable": "Titre privé ou indisponible",
+    "loading": "Chargement des disponibilités",
     "privateCalendar": "Agenda privé ou introuvable"
   },
   "calendarPage": {
