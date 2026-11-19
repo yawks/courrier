@@ -1923,6 +1923,9 @@
 }
 .mail-preview-modal__pdf-viewport {
   position: relative; width: 100%; height: 100%; overflow: auto;
+  /* Keep the page width stable when rendering adds/removes vertical overflow.
+     This also reserves space in WebViews without scrollbar-gutter support. */
+  overflow-y: scroll;
   box-sizing: border-box; padding: 12px; background: var(--bg-hover);
 }
 .mail-preview-modal__pdf-toolbar {

@@ -4,18 +4,21 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AttachmentPreviewModal } from './AttachmentPreviewModal';
 
-const mocks = vi.hoisted(() => ({ fail: false, scales: [] as number[], destroy: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fail: false, scales: [] as number[], destroy: vi.fn(), load: vi.fn() }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('../utils', () => ({ FileTypeIcon: () => null }));
 vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: {},
-  getDocument: () => ({
-    destroy: mocks.destroy,
-    promise: Promise.resolve({ numPages: 1, getPage: async () => ({
-      getViewport: ({ scale }: { scale: number }) => { mocks.scales.push(scale); return { width: 600 * scale, height: 800 * scale }; },
-      render: () => ({ promise: mocks.fail ? Promise.reject(new Error('invalid PDF')) : Promise.resolve() }),
-    }) }),
-  }),
+  getDocument: () => {
+    mocks.load();
+    return {
+      destroy: mocks.destroy,
+      promise: Promise.resolve({ numPages: 1, getPage: async () => ({
+        getViewport: ({ scale }: { scale: number }) => { mocks.scales.push(scale); return { width: 600 * scale, height: 800 * scale }; },
+        render: () => ({ promise: mocks.fail ? Promise.reject(new Error('invalid PDF')) : Promise.resolve() }),
+      }) }),
+    };
+  },
 }));
 
 const attachment = { attachment_id: 'pdf', name: 'document.pdf', content_type: 'application/pdf', size: 4, is_inline: false };
@@ -31,6 +34,7 @@ beforeEach(() => {
   mocks.fail = false;
   mocks.scales.length = 0;
   mocks.destroy.mockClear();
+  mocks.load.mockClear();
   vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as CanvasRenderingContext2D);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
@@ -73,6 +77,30 @@ it('cleans up obsolete documents without leaving duplicate canvases', async () =
   expect(mocks.destroy).toHaveBeenCalledOnce();
   await act(async () => button('zoomOut').click());
   expect(document.querySelector('canvas')?.style.width).toBe('600px');
+});
+
+it('keeps the rendered PDF on repeated size notifications and rerenders on a real resize', async () => {
+  let notifyResize: () => void = () => {};
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { notifyResize = callback; }
+    observe = vi.fn();
+    disconnect = vi.fn();
+  });
+  await render();
+  const canvas = document.querySelector('canvas');
+  expect(mocks.load).toHaveBeenCalledOnce();
+  for (let i = 0; i < 5; i++) await act(async () => notifyResize());
+  expect(document.querySelector('canvas')).toBe(canvas);
+  expect(mocks.load).toHaveBeenCalledOnce();
+  expect(mocks.destroy).not.toHaveBeenCalled();
+  expect(document.querySelector('.mail-preview-modal__pdf-viewport')?.getAttribute('aria-busy')).toBe('false');
+
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(480);
+  await act(async () => notifyResize());
+  expect(document.querySelector('canvas')?.style.width).toBe('480px');
+  expect(document.querySelectorAll('canvas')).toHaveLength(1);
+  expect(mocks.load).toHaveBeenCalledTimes(2);
+  expect(mocks.destroy).toHaveBeenCalledOnce();
 });
 
 it('announces rendering errors instead of claiming the preview is ready', async () => {

@@ -26,7 +26,9 @@ function PdfPreview({ bytes, zoom }: { readonly bytes: Uint8Array; readonly zoom
 
   useEffect(() => {
     const pages = pagesRef.current;
-    if (!pages || typeof ResizeObserver === 'undefined') return;
+    if (!pages) return;
+    setWidth(pages.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => setWidth(pages.clientWidth));
     observer.observe(pages);
     return () => observer.disconnect();
@@ -35,7 +37,7 @@ function PdfPreview({ bytes, zoom }: { readonly bytes: Uint8Array; readonly zoom
   useEffect(() => {
     let cancelled = false;
     const pages = pagesRef.current;
-    if (!pages) return;
+    if (!pages || width <= 0) return;
     pages.replaceChildren();
     setRendering(true);
     setError(false);
@@ -51,8 +53,7 @@ function PdfPreview({ bytes, zoom }: { readonly bytes: Uint8Array; readonly zoom
         const page = await pdf.getPage(pageNumber);
         if (cancelled) return;
         const initialViewport = page.getViewport({ scale: 1 });
-        const availableWidth = Math.max(1, pages.clientWidth);
-        const cssScale = availableWidth / initialViewport.width * zoom / 100;
+        const cssScale = width / initialViewport.width * zoom / 100;
         const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale: cssScale * pixelRatio });
         const canvas = document.createElement('canvas');
