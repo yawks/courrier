@@ -17,6 +17,8 @@ Click a tag in the calendar sidebar’s time statistics to highlight its events 
 
 In an open email, **Ctrl+F** (or **Cmd+F** on macOS) opens a sticky search bar below the message header. Submit a search to highlight matches and navigate them with the previous/next arrows. **Escape** or the close button clears the search. This reader feature is shared across mail providers. While composing or editing a draft, Ctrl/Cmd+F (or Ctrl/Cmd+H) opens find and replace: replace the current match or all matches, with undo support. Search highlights are never included in the saved or sent email.
 
+Focus an empty mail or event search field to rerun a recent search. Each keeps its last ten distinct searches on this device, without WebDAV sync.
+
 Mail search accepts **has:attachment**, suggested when typing **has**, to find messages with attached files in Gmail, Exchange/EWS, JMAP and IMAP. IMAP searches the selected folder (Inbox by default); its other structured search filters remain unsupported. CalDAV/Nextcloud provides calendars, not email search.
 
 ## Event availability and privacy

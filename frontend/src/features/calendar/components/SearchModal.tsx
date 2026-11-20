@@ -1,4 +1,5 @@
 import EventMarkers from './EventMarkers';
+import { readRecentSearches, rememberSearch } from '../../../shared/utils/recentSearches';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X, Clock, MapPin, Users } from 'lucide-react';
@@ -31,6 +32,7 @@ function matchesQuery(event: CalendarEvent, q: string): boolean {
 export default function SearchModal({ open, onClose, events, calendars, onSearch }: Props) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
+  const [recent, setRecent] = useState<string[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -41,6 +43,7 @@ export default function SearchModal({ open, onClose, events, calendars, onSearch
 
   useEffect(() => {
     if (open) {
+      setRecent(readRecentSearches('calendar'));
       setQuery('');
       setActiveIndex(0);
       setTimeout(() => inputRef.current?.focus(), 30);
@@ -65,11 +68,19 @@ export default function SearchModal({ open, onClose, events, calendars, onSearch
     return () => dialog.removeEventListener('click', handleClick);
   }, [onClose]);
 
+  const submitSearch = (value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    rememberSearch('calendar', trimmed);
+    onSearch(trimmed);
+    onClose();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') { onClose(); return; }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, suggestions.length));
+      setActiveIndex((i) => Math.min(i + 1, query.trim() ? suggestions.length : recent.length));
       return;
     }
     if (e.key === 'ArrowUp') {
@@ -79,16 +90,8 @@ export default function SearchModal({ open, onClose, events, calendars, onSearch
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      const trimmed = query.trim();
-      if (!trimmed) return;
-      onSearch(trimmed);
-      onClose();
+      submitSearch(query.trim() || recent[activeIndex - 1] || '');
     }
-  };
-
-  const handleSuggestionClick = (event: CalendarEvent) => {
-    onSearch(event.title);
-    onClose();
   };
 
   if (!open) return null;
@@ -131,7 +134,7 @@ export default function SearchModal({ open, onClose, events, calendars, onSearch
                   aria-selected={i === activeIndex}
                   className={`search-suggestion-item${i === activeIndex ? ' active' : ''}`}
                   onMouseEnter={() => setActiveIndex(i)}
-                  onClick={() => handleSuggestionClick(ev)}
+                   onClick={() => submitSearch(ev.title)}
                 >
                   <span
                     className="search-suggestion-dot"
@@ -157,7 +160,7 @@ export default function SearchModal({ open, onClose, events, calendars, onSearch
                 </li>
               );
             })}
-            <li className="search-suggestion-footer" onClick={() => { if (query.trim()) { onSearch(query.trim()); onClose(); } }}>
+            <li className="search-suggestion-footer" onClick={() => submitSearch(query)}>
               <Search size={13} />
               {t('search.searchAll', { query })}
               <kbd className="search-kbd-small">↵</kbd>
@@ -169,7 +172,22 @@ export default function SearchModal({ open, onClose, events, calendars, onSearch
           <div className="search-no-results">{t('search.noSuggestions')}</div>
         )}
 
-        {query.trim().length === 0 && (
+        {!query.trim() && recent.length > 0 && (
+          <>
+            <div className="search-hint">{t('search.recent')}</div>
+            <ul className="search-suggestions" aria-label={t('search.recent')}>
+              {recent.map((value, i) => (
+                <li key={value}>
+                  <button type="button" className={`search-suggestion-item search-history-item${activeIndex === i + 1 ? ' active' : ''}`}
+                    onClick={() => submitSearch(value)}>
+                    <Clock size={13} aria-hidden="true" />{value}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {!query.trim() && recent.length === 0 && (
           <div className="search-hint">{t('search.hint')}</div>
         )}
       </div>

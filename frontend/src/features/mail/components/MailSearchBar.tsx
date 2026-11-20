@@ -1,5 +1,6 @@
 import { KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Clock, Search, X } from 'lucide-react';
+import { readRecentSearches, rememberSearch } from '../../../shared/utils/recentSearches';
 
 import { ContactDropdown } from './ContactDropdown';
 import type { MailProvider } from '../providers/MailProvider';
@@ -19,6 +20,26 @@ function tokenKeyToQueryKey(key: TokenKey): keyof MailSearchQuery {
 }
 
 const TOKEN_RE = /\b(from|to|cc|bcc|subject|in|date|has):("([^"]*)"|([\S]+))/gi;
+
+function RecentQueryLabel({ value }: { readonly value: string }) {
+  const { t } = useTranslation();
+  const parts = [];
+  let end = 0;
+  for (const match of value.matchAll(TOKEN_RE)) {
+    const key = match[1].toLowerCase() as TokenKey;
+    const operand = (match[3] ?? match[4]).trim();
+    if (!operand || (key === 'has' && operand.toLowerCase() !== 'attachment')) continue;
+    const start = match.index!;
+    parts.push(value.slice(end, start));
+    if (key === 'has') {
+      parts.push(<strong key={start}>{t('mail.search.hasAttachment')}</strong>);
+    } else {
+      parts.push(<strong key={start}>{t(`mail.search.${key}`)}</strong>, `:${match[2]}`);
+    }
+    end = start + match[0].length;
+  }
+  return <span className="mail-search-history-query">{parts}{value.slice(end)}</span>;
+}
 
 export function parseSearchInput(raw: string): MailSearchQuery {
   const query: MailSearchQuery = {};
@@ -148,6 +169,7 @@ export function MailSearchBar({ activeQuery, onSearch, contacts = [], provider }
   const [partialWord, setPartialWord] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [recent, setRecent] = useState<string[]>([]);
 
   // Sync input when activeQuery changes externally and user is not typing
   useEffect(() => {
@@ -230,7 +252,17 @@ export function MailSearchBar({ activeQuery, onSearch, contacts = [], provider }
     replacePartial(`${contactMode.keyword}:${contact.email} `);
   };
 
-  const activeListLength = showContactDropdown ? filteredContacts.length : filteredSuggestions.length;
+  const historyItems = inputValue.trim() ? [] : recent;
+  const activeListLength = showContactDropdown ? filteredContacts.length : filteredSuggestions.length + historyItems.length;
+
+  const submitSearch = (value: string) => {
+    const parsed = parseSearchInput(value);
+    if (parsed.date) parsed.date = resolveDateToken(parsed.date);
+    if (!isQueryEmpty(parsed)) rememberSearch('mail', value);
+    onSearch(isQueryEmpty(parsed) ? null : parsed);
+    setDropdownOpen(false);
+    inputRef.current?.blur();
+  };
 
   /** Returns true if the key was handled by dropdown navigation. */
   const handleDropdownKey = (e: KeyboardEvent<HTMLInputElement>): boolean => {
@@ -248,7 +280,8 @@ export function MailSearchBar({ activeQuery, onSearch, contacts = [], provider }
     if ((e.key === 'Tab' || e.key === 'Enter') && activeIndex >= 0) {
       e.preventDefault();
       if (showContactDropdown) insertContact(filteredContacts[activeIndex]);
-      else insertSuggestion(filteredSuggestions[activeIndex]);
+      else if (activeIndex < filteredSuggestions.length) insertSuggestion(filteredSuggestions[activeIndex]);
+      else submitSearch(historyItems[activeIndex - filteredSuggestions.length]);
       return true;
     }
     return false;
@@ -258,11 +291,7 @@ export function MailSearchBar({ activeQuery, onSearch, contacts = [], provider }
     if (handleDropdownKey(e)) return;
 
     if (e.key === 'Enter') {
-      const parsed = parseSearchInput(inputValue);
-      if (parsed.date) parsed.date = resolveDateToken(parsed.date);
-      onSearch(isQueryEmpty(parsed) ? null : parsed);
-      setDropdownOpen(false);
-      inputRef.current?.blur();
+      submitSearch(inputValue);
     } else if (e.key === 'Escape') {
       if (dropdownOpen) {
         setDropdownOpen(false);
@@ -311,6 +340,8 @@ export function MailSearchBar({ activeQuery, onSearch, contacts = [], provider }
         }}
         onKeyDown={handleKeyDown}
         onFocus={() => {
+          setRecent(readRecentSearches('mail'));
+          setActiveIndex(-1);
           setFocused(true);
           const cursor = inputRef.current?.selectionStart ?? inputValue.length;
           updatePartialAndDropdown(inputValue, cursor);
@@ -357,6 +388,16 @@ export function MailSearchBar({ activeQuery, onSearch, contacts = [], provider }
             >
               <strong>{t(s.labelKey, s.labelDefault)}</strong>
               {s.suffix && <span className="mail-search-suggestion__suffix">{s.suffix}</span>}
+            </button>
+          ))}
+          {historyItems.length > 0 && <div className="mail-search-history-label">{t('search.recent')}</div>}
+          {historyItems.map((value, i) => (
+            <button key={value} type="button"
+              className={`mail-search-suggestion${i + filteredSuggestions.length === activeIndex ? ' mail-search-suggestion--active' : ''}`}
+              onMouseDown={e => e.preventDefault()}
+              onClick={e => { e.stopPropagation(); submitSearch(value); }}
+            >
+              <Clock size={13} aria-hidden="true" /><RecentQueryLabel value={value} />
             </button>
           ))}
         </div>

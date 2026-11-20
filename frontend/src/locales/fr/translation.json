@@ -157,6 +157,7 @@
     }
   },
   "search": {
+    "recent": "Recherches récentes",
     "button": "Rechercher",
     "open": "Ouvrir la recherche",
     "placeholder": "Rechercher un événement…",

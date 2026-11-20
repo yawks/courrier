@@ -189,7 +189,17 @@
   transition: background 0.12s;
 }
 .search-suggestion-item:hover,
+.search-history-item:focus-visible,
 .search-suggestion-item.active { background: var(--bg-hover); }
+.search-history-item {
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--font-scale, 1));
+}
 .search-suggestion-dot {
   width: 9px;
   height: 9px;
