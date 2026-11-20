@@ -33,6 +33,21 @@ const event: CalendarEvent = {
 };
 
 describe('toTUIEvents', () => {
+  it('only highlights or dims occurrences overlapping the selected period', () => {
+    const range = { start: new Date(event.start), end: new Date(event.end) };
+    const occurrences = [
+      { ...event, seriesId: 'series', start: '2099-01-01T09:00:00Z', end: event.start },
+      { ...event, seriesId: 'series', start: '2099-01-01T09:00:00Z' },
+      { ...event, tagId: undefined },
+      { ...event, tagId: undefined, start: '2099-01-02T10:00:00Z', end: '2099-01-02T11:00:00Z' },
+    ];
+    const styles = toTUIEvents(occurrences, [calendar], false, [tag], {}, tag.id, range).map(ev => ev.customStyle);
+    expect(styles[0].boxShadow).toBeUndefined();
+    expect(styles[1].boxShadow).toBeTruthy();
+    expect(styles[2].opacity).toBe('0.25');
+    expect(styles[3].opacity).toBeUndefined();
+  });
+
   it('keeps all-day events on their calendar dates and converts the exclusive end', () => {
     const allDayEvent = {
       ...event,

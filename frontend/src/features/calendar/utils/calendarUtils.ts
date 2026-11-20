@@ -219,7 +219,7 @@ export const DARK_THEME = {
 };
 
 // ── Map our events to TUI format with styling ─────────────────────────────────
-export function toTUIEvents(events: CalendarEvent[], calendars: CalendarConfig[], isDark: boolean, tags: Tag[], eventTags: EventTagMapping, highlightedTagId: string | null = null) {
+export function toTUIEvents(events: CalendarEvent[], calendars: CalendarConfig[], isDark: boolean, tags: Tag[], eventTags: EventTagMapping, highlightedTagId: string | null = null, highlightRange?: { start: Date; end: Date }) {
   const now = new Date();
   const unacceptedBg = isDark ? '#1e1e2e' : '#ffffff';
   return events.map((ev) => {
@@ -280,7 +280,9 @@ export function toTUIEvents(events: CalendarEvent[], calendars: CalendarConfig[]
       customStyle.backgroundImage = `repeating-linear-gradient(-45deg, ${hatchColor} 0, ${hatchColor} 4px, transparent 4px, transparent 8px)`;
     }
 
-    if (highlightedTagId) {
+    const eventTime = (value: string) => Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+    if (highlightedTagId && (!highlightRange ||
+      (eventTime(ev.start) <= highlightRange.end.getTime() && eventTime(ev.end) > highlightRange.start.getTime()))) {
       const matches = !cal?.shared && (highlightedTagId === UNTAGGED_HIGHLIGHT ? !tagId : tagId === highlightedTagId);
       if (matches) customStyle.boxShadow = 'inset 0 0 0 2px var(--primary)';
       else customStyle.opacity = String(Number(customStyle.opacity ?? 1) * 0.25);

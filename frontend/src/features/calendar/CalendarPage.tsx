@@ -32,7 +32,7 @@ export default function CalendarPage() {
   const [editingTask, setEditingTask] = useState<CalendarEvent | null>(null);
   const [highlightingTag, setHighlightingTag] = useState<string | null>(null);
   const highlightBusy = useRef(false);
-  const [highlightedTagId, setHighlightedTagId] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<{ scope: string; tagId: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [calendarTransition, setCalendarTransition] = useState<'previous' | 'next' | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -173,6 +173,9 @@ export default function CalendarPage() {
     });
   };
 
+  const viewRange = useMemo(() => getViewRange(currentDate, view), [currentDate, view]);
+  const scope = `${view}:${viewRange.start.getTime()}`;
+  const highlightedTagId = highlight?.scope === scope ? highlight.tagId : null;
   const activeHighlightedTagId = (highlightedTagId === UNTAGGED_HIGHLIGHT || tags.some(tag => tag.id === highlightedTagId)) ? highlightedTagId : null;
   const handleHighlightTag = useCallback(async (tagId: string | null) => {
     if (highlightBusy.current) return;
@@ -183,16 +186,18 @@ export default function CalendarPage() {
       // Let the busy indicator paint before Toast UI updates all visible events.
       await nextFrame();
       await nextFrame();
-      flushSync(() => setHighlightedTagId(current => current === tagId ? null : tagId));
+      flushSync(() => setHighlight(current =>
+        !tagId || (current?.scope === scope && current.tagId === tagId) ? null : { scope, tagId }
+      ));
       await nextFrame();
     } finally {
       highlightBusy.current = false;
       setHighlightingTag(null);
     }
-  }, []);
+  }, [scope]);
   const tuiEvents = useMemo(() =>
-    toTUIEvents(visibleEvents, calendars, theme === 'dark', tags, eventTags, activeHighlightedTagId),
-    [visibleEvents, calendars, theme, tags, eventTags, activeHighlightedTagId]
+    toTUIEvents(visibleEvents, calendars, theme === 'dark', tags, eventTags, activeHighlightedTagId, viewRange),
+    [visibleEvents, calendars, theme, tags, eventTags, activeHighlightedTagId, viewRange]
   );
 
   const tuiCalendars = useMemo(() => calendars
@@ -366,7 +371,7 @@ export default function CalendarPage() {
             highlightingTag={highlightingTag}
             highlightedTagId={activeHighlightedTagId}
             onHighlightTag={handleHighlightTag}
-            viewRange={getViewRange(currentDate, view)}
+            viewRange={viewRange}
             loading={loading}
             errors={errors}
             width={sidebarWidth}
