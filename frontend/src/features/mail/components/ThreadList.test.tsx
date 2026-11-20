@@ -104,6 +104,13 @@ describe('ThreadList incoming messages', () => {
 
 
 describe('ThreadList unread pagination', () => {
+  it('requests a single page when filtering empties the viewport', async () => {
+    await render();
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    await render({ filter: 'unread', unreadCount: 1, onLoadMore: vi.fn(() => true) });
+    expect(props.onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
   it('continues through read-only pages until older unread mail is found', async () => {
     await render({ filter: 'unread', unreadCount: 1 });
     expect(props.onLoadMore).toHaveBeenCalledTimes(1);

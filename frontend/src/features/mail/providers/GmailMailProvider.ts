@@ -407,7 +407,7 @@ export class GmailMailProvider implements MailProvider {
     for (let i = 0; i < res.threads.length; i += CONCURRENCY) {
       const batch = res.threads.slice(i, i + CONCURRENCY);
       const batchResults = await Promise.all(
-        batch.map(t => this.fetchThreadSummary(token, t.id, t.snippet ?? ''))
+        batch.map(t => this.fetchThreadSummary(token, t.id, t.snippet ?? '', label))
       );
       results.push(...batchResults);
     }
@@ -440,6 +440,7 @@ export class GmailMailProvider implements MailProvider {
     token: string,
     threadId: string,
     snippet: string,
+    folderLabel?: string,
   ): Promise<MailThread | null> {
     try {
       const thread = await this.gFetch<GmailThread>(
@@ -460,11 +461,13 @@ export class GmailMailProvider implements MailProvider {
       const subject = fh(first, 'Subject') || '(no subject)';
       const from = parseFrom(fh(last, 'From'));
       const dateRaw = fh(last, 'Date');
-      const lastDate = dateRaw
-        ? new Date(dateRaw).toISOString()
+      const parsedDate = Date.parse(dateRaw);
+      const lastDate = Number.isFinite(parsedDate)
+        ? new Date(parsedDate).toISOString()
         : msToIso(last.internalDate ?? '0');
 
-      const unreadCount = messages.filter(m => m.labelIds?.includes('UNREAD')).length;
+      const unreadCount = messages.filter(m => m.labelIds?.includes('UNREAD')
+        && (!folderLabel || m.labelIds.includes(folderLabel))).length;
       const hasAttachments = messages.some(m => hasAttachmentParts(m.payload));
 
       // For To/Cc: use the last message we *sent* (SENT label) so that in Sent folder

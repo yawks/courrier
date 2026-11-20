@@ -121,6 +121,10 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
 
     useImperativeHandle(ref, () => containerRef.current!);
 
+    // Folder counters cover every page, including conversations not loaded yet.
+    const needsUnreadPage = !isSearchMode && filter === 'unread' && unreadCount !== undefined
+      && threads.reduce((total, thread) => total + thread.unread_count, 0) < unreadCount;
+
     useEffect(() => {
       if (containerRef.current) containerRef.current.scrollTop = 0;
       loadMoreRequestedRef.current = false;
@@ -137,9 +141,9 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
       loadedThreadCountRef.current = Math.max(loadedThreadCountRef.current, threads.length);
 
       const handleScroll = () => {
-        if (!hasMore || loadingMore || loadMoreRequestedRef.current) return;
+        if (!hasMore || loading || loadingMore || loadMoreRequestedRef.current) return;
         const { scrollTop, scrollHeight, clientHeight } = container;
-        if (threads.length < loadedThreadCountRef.current || scrollHeight - scrollTop - clientHeight < 200) {
+        if (needsUnreadPage || threads.length < loadedThreadCountRef.current || scrollHeight - scrollTop - clientHeight < 200) {
           loadMoreRequestedRef.current = true;
           const accepted = onLoadMore();
           // A background refresh can temporarily prevent pagination. Do not
@@ -153,7 +157,7 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
       // is already at the bottom and therefore emits no new scroll event.
       handleScroll();
       return () => container.removeEventListener('scroll', handleScroll);
-    }, [onLoadMore, hasMore, loadingMore, threads.length]);
+    }, [onLoadMore, hasMore, loading, loadingMore, threads.length, needsUnreadPage]);
 
     useEffect(() => {
       const container = containerRef.current;
@@ -268,26 +272,6 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
     const visibleThreads = (!isSearchMode && filter === 'unread')
       ? threads.filter(t => t.unread_count > 0)
       : threads;
-
-    // The unread filter is applied client-side, while `threads` is paginated.
-    // Keep fetching pages until their unread-message totals account for the
-    // folder count (or the provider tells us there are no more pages). This
-    // prevents an older unread conversation from being hidden merely because
-    // it is not part of the first 50 loaded conversations.
-    const loadedUnreadCount = threads.reduce((total, thread) => total + thread.unread_count, 0);
-    useEffect(() => {
-      if (
-        isSearchMode
-        || filter !== 'unread'
-        || unreadCount === undefined
-        || loadedUnreadCount >= unreadCount
-        || !hasMore
-        || loading
-        || loadingMore
-        || !onLoadMore
-      ) return;
-      onLoadMore();
-    }, [filter, hasMore, isSearchMode, loadedUnreadCount, loading, loadingMore, onLoadMore, unreadCount]);
 
     const toolbar = (
       <div className="mail-thread-toolbar">
