@@ -130,7 +130,7 @@ export function ewsEventToCalendarEvent(ev: EwsEventRaw, cal: CalendarConfig): C
 }
 
 export async function fetchEWSItem(cal: CalendarConfig, accessToken: string, itemId: string, start: string, end: string, recurring: boolean): Promise<CalendarEvent[]> {
-  const horizon = new Date();
+  const horizon = new Date(Math.max(Date.now(), Date.parse(start)));
   horizon.setDate(horizon.getDate() + 26 * 7);
   const raw = await exchangeCalendarApi.get<EwsEventRaw[]>({
     accessToken, itemId, ownerEmail: cal.ownerEmail, recurring,

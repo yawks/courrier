@@ -301,14 +301,17 @@ pub struct CalendarItemRequest {
     pub end: String,
 }
 
-fn calendar_item_read_body(request: &CalendarItemRequest) -> Result<String, String> {
+const OCCURRENCE_BATCH: usize = 16;
+
+fn calendar_item_read_body(request: &CalendarItemRequest, first: usize) -> Result<String, String> {
     if request.item_id.trim().is_empty() { return Err("Invalid EWS item ID".into()); }
     let reference = if request.recurring {
         let start = chrono::DateTime::parse_from_rfc3339(&request.start).map_err(|_| "Invalid EWS range")?;
         let end = chrono::DateTime::parse_from_rfc3339(&request.end).map_err(|_| "Invalid EWS range")?;
         if end <= start { return Err("Invalid EWS range".into()); }
-        format!(r#"<t:RecurringMasterItemIdRanges Id="{}"><t:Ranges><t:Range Start="{}" End="{}" Count="500" CompareOriginalStartTime="false"/></t:Ranges></t:RecurringMasterItemIdRanges>"#,
-            xml_escape(&request.item_id), xml_escape(&request.start), xml_escape(&request.end))
+        (first..first + OCCURRENCE_BATCH).map(|index| format!(
+            r#"<t:OccurrenceItemId RecurringMasterId="{}" InstanceIndex="{index}"/>"#, xml_escape(&request.item_id)
+        )).collect::<String>()
     } else {
         calendar_get_item_ids(&[(request.item_id.clone(), String::new())])
     };
@@ -337,10 +340,44 @@ fn calendar_item_read_result(xml: &str, request: &CalendarItemRequest) -> Result
     Ok(events)
 }
 
+fn created_occurrence_page(xml: &str, request: &CalendarItemRequest) -> Result<(Vec<EwsEvent>, bool), String> {
+    let responses = xml_all_ns(xml, "m:GetItemResponseMessage");
+    if responses.len() != OCCURRENCE_BATCH { return Err(calendar_read_error("GetItem", xml)); }
+    let horizon = chrono::DateTime::parse_from_rfc3339(&request.end).map_err(|_| "Invalid EWS range")?;
+    let mut events = Vec::new();
+    let mut done = false;
+    for response in responses {
+        match xml_content_ns(&response, "m:ResponseCode").as_deref() {
+            Some("ErrorCalendarOccurrenceIndexIsOutOfRecurrenceRange") => done = true,
+            Some("ErrorCalendarOccurrenceIsDeletedFromRecurrence") => continue,
+            Some("NoError") => {
+                for event in calendar_item_read_result(&response, request)? {
+                    if event.item_id == request.item_id { return Err("EWS calendar GetItem: UnexpectedRecurringMaster".into()); }
+                    if chrono::DateTime::parse_from_rfc3339(&event.start).map_err(|_| "Invalid EWS occurrence start")? >= horizon {
+                        done = true;
+                    } else {
+                        events.push(event);
+                    }
+                }
+            }
+            _ => return Err(calendar_read_error("GetItem", &response)),
+        }
+    }
+    Ok((events, done))
+}
+
 pub async fn ews_get_calendar_item(request: CalendarItemRequest) -> Result<Vec<EwsEvent>, String> {
-    let body = calendar_item_read_body(&request)?;
-    let xml = send_ews_request(&request.access_token, &body, request.owner_email.as_deref()).await?;
-    calendar_item_read_result(&xml, &request)
+    let mut events = Vec::new();
+    // This targeted read starts at creation, i.e. occurrence index 1.
+    for first in (1..=500).step_by(OCCURRENCE_BATCH) {
+        let body = calendar_item_read_body(&request, first)?;
+        let xml = send_ews_request(&request.access_token, &body, request.owner_email.as_deref()).await?;
+        if !request.recurring { return calendar_item_read_result(&xml, &request); }
+        let (page, done) = created_occurrence_page(&xml, &request)?;
+        events.extend(page);
+        if done { break; }
+    }
+    Ok(events)
 }
 
 fn calendar_get_item_ids(items: &[(String, String)]) -> String {
@@ -414,17 +451,28 @@ mod calendar_detail_tests {
 
     #[test]
     fn targeted_reads_only_the_saved_item_or_series_without_finditem() {
-        let single = calendar_item_read_body(&targeted_request(false)).unwrap();
+        let single = calendar_item_read_body(&targeted_request(false), 1).unwrap();
         assert!(single.contains(r#"<t:ItemId Id="saved&amp;item"/>"#));
         assert!(!single.contains("FindItem"));
         assert!(!single.contains("ChangeKey"));
         assert!(!single.contains("secret"));
-        let series = calendar_item_read_body(&targeted_request(true)).unwrap();
-        assert!(series.contains(r#"<t:RecurringMasterItemIdRanges Id="saved&amp;item">"#));
-        assert!(series.contains(r#"Start="2026-11-01T00:00:00Z" End="2027-05-01T00:00:00Z" Count="500""#));
+        let series = calendar_item_read_body(&targeted_request(true), 1).unwrap();
+        assert!(series.contains(r#"<t:OccurrenceItemId RecurringMasterId="saved&amp;item" InstanceIndex="1"/>"#));
+        assert_eq!(series.matches("<t:OccurrenceItemId ").count(), OCCURRENCE_BATCH);
         let mut invalid = targeted_request(true);
         invalid.end = invalid.start.clone();
-        assert!(calendar_item_read_body(&invalid).is_err());
+        assert!(calendar_item_read_body(&invalid, 1).is_err());
+    }
+
+    #[test]
+    fn created_weekly_series_returns_each_thursday_once_without_the_master() {
+        let occurrence = |id, date| response("NoError", &format!(r#"<t:CalendarItem><t:ItemId Id="{id}" ChangeKey="v"/><t:Start>{date}T11:15:00Z</t:Start><t:End>{date}T12:15:00Z</t:End></t:CalendarItem>"#));
+        let xml = occurrence("first", "2026-11-26") + &occurrence("second", "2026-12-03")
+            + &response("ErrorCalendarOccurrenceIndexIsOutOfRecurrenceRange", "").repeat(OCCURRENCE_BATCH - 2);
+        let (events, done) = created_occurrence_page(&xml, &targeted_request(true)).unwrap();
+        assert!(done);
+        assert_eq!(events.iter().map(|e| (e.item_id.as_str(), e.start.as_str())).collect::<Vec<_>>(),
+            [("first", "2026-11-26T11:15:00Z"), ("second", "2026-12-03T11:15:00Z")]);
     }
 
     #[test]
