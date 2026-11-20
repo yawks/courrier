@@ -1,5 +1,6 @@
 import { ewsRetryAt, temporaryServiceRetryDelay } from './utils/ewsError';
 import { QueryClient } from '@tanstack/react-query';
+import { platform } from './platform';
 import { get, set, del } from 'idb-keyval';
 import { persistQueryClientSave, type PersistedClient, type Persister, type PersistedQueryClientSaveOptions } from '@tanstack/react-query-persist-client';
 
@@ -34,6 +35,14 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// Android's WebView can retain navigator.onLine=false after reconnecting while
+// native HTTP already has a working network. Let mail reads reach their actual
+// transport (and offline fallback) rather than pause indefinitely in React Query.
+// Keep browser behavior and mutation scheduling unchanged.
+if (platform.isNativeAndroid) {
+  queryClient.setQueryDefaults(['mail'], { networkMode: 'always' });
+}
 
 /**
  * IndexedDB persister using idb-keyval

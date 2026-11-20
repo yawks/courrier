@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
-import { MAIL_KEYS, useMailThreads, useAllAccountThreads } from './useMailQueries';
+import { MAIL_KEYS, useMailThreads, useAllAccountThreads, useMailConversation } from './useMailQueries';
+import { queryClient } from '../../../shared/queryClient';
 import type { MailProvider } from '../providers/MailProvider';
 
 vi.mock('../../../shared/platform', () => ({ platform: { isNativeAndroid: true } }));
@@ -25,5 +26,34 @@ it.each([false, true])('refreshes a fresh cached Android inbox on mount (unified
   } finally {
     await act(async () => root.unmount());
     client.clear();
+  }
+});
+
+it.each(['ews', 'gmail', 'imap', 'jmap'])('loads the inbox and notification conversation despite a stale offline WebView (%s)', async providerType => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryDefaults(['mail'], queryClient.getQueryDefaults(['mail']));
+  const listThreads = vi.fn().mockResolvedValue([{ conversation_id: 'notification' }]);
+  const getThread = vi.fn().mockResolvedValue([{ item_id: 'message' }]);
+  const provider = { providerType, listThreads, getThread } as unknown as MailProvider;
+  function Mail() {
+    useMailThreads('account', 'inbox', provider);
+    useMailConversation('account', 'notification', provider, 'inbox');
+    return null;
+  }
+  const root = createRoot(document.createElement('div'));
+  onlineManager.setOnline(false);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Mail /></QueryClientProvider>));
+    expect(listThreads).toHaveBeenCalledOnce();
+    expect(getThread).toHaveBeenCalledWith('notification', false, false, true);
+    expect(client.getQueryState([...MAIL_KEYS.threads('account', 'inbox'), 50, 0])?.status).toBe('success');
+    expect(client.getQueryState([...MAIL_KEYS.thread('account', 'notification'), 'inbox', false, false])?.status).toBe('success');
+    expect(client.getDefaultOptions().mutations?.networkMode).toBeUndefined();
+    expect(client.getQueryDefaults(['calendar']).networkMode).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    onlineManager.setOnline(true);
   }
 });
