@@ -38,6 +38,56 @@ it.each(['gmail', 'ews', 'imap', 'jmap'] as const)('%s: forwards stable reply id
   }
 });
 
+it.each([
+  ['ews', 'moveThread', false],
+  ['ews', 'bulkMove', false],
+  ['ews', 'moveThread', true],
+  ['gmail', 'moveThread', false],
+  ['imap', 'moveThread', false],
+  ['jmap', 'moveThread', false],
+] as const)('%s: a reply waits for %s (move fails: %s) without blocking other conversations', async (providerType, move, fails) => {
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const root = createRoot(document.createElement('div'));
+  let mutations!: ReturnType<typeof useMailMutations>;
+  function Harness() { mutations = useMailMutations(); return null; }
+  let finishMove!: () => void;
+  const moving = new Promise<void>((resolve, reject) => {
+    finishMove = () => fails ? reject(new Error('Move failed')) : resolve();
+  });
+  const provider = {
+    providerType,
+    bulkMoveToFolder: vi.fn(() => moving),
+    sendMail: vi.fn().mockResolvedValue(undefined),
+  } as unknown as MailProvider;
+  const params = { accountId: 'account', provider, conversationId: 'thread' };
+  const reply = { ...params, to: ['recipient@example.com'], cc: [], bcc: [], subject: 'Reply', bodyHtml: '', replyToItemId: 'parent' };
+  const onMoveError = vi.fn();
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+    await act(async () => {
+      mutations[move]({ ...params, conversationIds: ['another-selected-thread', 'thread'], targetFolderId: 'archive' }, { onError: onMoveError });
+    });
+    expect(provider.bulkMoveToFolder).toHaveBeenCalledOnce();
+    let sendReply!: Promise<void>;
+    await act(async () => {
+      sendReply = mutations.sendMail(reply);
+      await mutations.sendMail({ ...reply, conversationId: 'unrelated-thread' });
+    });
+    expect(provider.sendMail).toHaveBeenCalledOnce();
+    expect(provider.sendMail).toHaveBeenLastCalledWith(expect.objectContaining({ conversationId: 'unrelated-thread' }));
+    await act(async () => {
+      finishMove();
+      await sendReply;
+    });
+    expect(onMoveError).toHaveBeenCalledTimes(fails ? 1 : 0);
+    expect(provider.sendMail).toHaveBeenCalledTimes(2);
+    expect(provider.sendMail).toHaveBeenLastCalledWith(expect.objectContaining({ conversationId: 'thread' }));
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
 it.each(['gmail', 'ews', 'imap', 'jmap'] as const)('%s: reads each opened message independently, preserving unread siblings and other accounts', async providerType => {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const root = createRoot(document.createElement('div'));

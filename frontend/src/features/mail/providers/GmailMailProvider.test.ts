@@ -27,6 +27,22 @@ it('counts only unread inbox messages in a conversation spanning multiple labels
   expect(await provider.listThreads('inbox')).toMatchObject([{ unread_count: 1, message_count: 3 }]);
 });
 
+it('returns an empty page past the end instead of replaying the inbox', async () => {
+  vi.mocked(gmailRequest).mockResolvedValueOnce(Response.json({ threads: [{ id: 'only' }] }));
+  const provider = new GmailMailProvider('account', async () => 'token');
+  expect(await provider.listThreads('inbox', 50, 50)).toEqual([]);
+});
+
+it('resolves a later page independently when reopening a cached folder', async () => {
+  vi.mocked(gmailRequest)
+    .mockResolvedValueOnce(Response.json({ threads: [{ id: 'first' }], nextPageToken: 'second-page' }))
+    .mockResolvedValueOnce(Response.json({ threads: [{ id: 'second' }] }))
+    .mockResolvedValueOnce(Response.json({ messages: [{ labelIds: ['INBOX', 'UNREAD'] }] }));
+  const provider = new GmailMailProvider('account', async () => 'token');
+  expect(await provider.listThreads('inbox', 1, 1)).toMatchObject([{ conversation_id: 'second', unread_count: 1 }]);
+  expect(vi.mocked(gmailRequest).mock.calls.at(-2)?.[1]).toContain('pageToken=second-page');
+});
+
 describe('Gmail attachment base64 normalization', () => {
   it('normalizes URL-safe unpadded base64 for Web Blob consumers', () => {
     const raw = 'SGVsbG8tXw';

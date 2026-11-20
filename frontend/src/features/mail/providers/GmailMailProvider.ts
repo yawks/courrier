@@ -308,8 +308,6 @@ export class GmailMailProvider implements MailProvider {
   readonly userEmail: string;
 
   private readonly getValidToken: (id: string) => Promise<string | null>;
-  /** Page token per label — for load-more pagination. */
-  private readonly nextPageTokens = new Map<string, string>();
   private contactSearchWarmup?: Promise<void>;
   private cachedIdentities?: MailIdentity[];
 
@@ -381,24 +379,31 @@ export class GmailMailProvider implements MailProvider {
     const label = folderToLabel(folder);
     if (!label) return [];
 
-    // Reset page token when loading from the beginning
-    if (offset === 0) this.nextPageTokens.delete(label);
-
     // Gmail's SNOOZED system label is not usable as a labelIds filter via the API;
     // use the search operator instead.
     const params = folder === 'snoozed'
       ? new URLSearchParams({ q: 'is:snoozed', maxResults: String(maxCount) })
       : new URLSearchParams({ labelIds: label, maxResults: String(maxCount) });
-    const pageToken = this.nextPageTokens.get(label);
-    if (pageToken) params.set('pageToken', pageToken);
+    // Offsets belong to query keys. Polling, offline sync and unified view
+    // can request the same pages concurrently or out of order. Resolve the
+    // offset from IDs only; never reuse another request's mutable cursor.
+    let remaining = offset;
+    while (remaining > 0) {
+      const skip = new URLSearchParams(params);
+      skip.set('maxResults', String(Math.min(remaining, 500)));
+      skip.set('fields', 'threads/id,nextPageToken');
+      const page = await this.gFetch<{ threads?: { id: string }[]; nextPageToken?: string }>(
+        token, `/users/me/threads?${skip}`,
+      );
+      if (!page.nextPageToken || !page.threads?.length) return [];
+      remaining -= page.threads.length;
+      params.set('pageToken', page.nextPageToken);
+    }
 
     const res = await this.gFetch<{
       threads?: Array<{ id: string; snippet?: string }>;
       nextPageToken?: string;
     }>(token, `/users/me/threads?${params}`);
-
-    if (res.nextPageToken) this.nextPageTokens.set(label, res.nextPageToken);
-    else this.nextPageTokens.delete(label);
 
     if (!res.threads?.length) return [];
 

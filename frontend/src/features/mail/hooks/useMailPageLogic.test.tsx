@@ -345,13 +345,15 @@ for (const outcome of ['failure', 'undo'] as const) {
 }
 
 for (const [before, after] of [[2, 1], [1, 2]]) {
-  it(`refreshes all folder pages when unread count changes from ${before} to ${after}`, async () => {
+  it(`refreshes displayed pages without replaying old pagination when unread changes from ${before} to ${after}`, async () => {
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     const loadedPage = ['mail', 'account', 'threads', 'inbox', 50, 0];
     const restoredPage = ['mail', 'account', 'threads', 'inbox', 50, 50];
     const listThreads = vi.fn().mockResolvedValue([]);
     await client.fetchQuery({ queryKey: loadedPage, queryFn: listThreads });
+    const obsoletePage = ['mail', 'account', 'threads', 'inbox', 50, 6550];
+    await client.fetchQuery({ queryKey: obsoletePage, queryFn: listThreads });
     client.setQueryData(restoredPage, []);
     listThreads.mockClear();
     const root = createRoot(document.createElement('div'));
@@ -365,6 +367,7 @@ for (const [before, after] of [[2, 1], [1, 2]]) {
       await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['mail', 'account', 'threads', 'inbox'], refetchType: 'none' });
       expect(listThreads).toHaveBeenCalledTimes(1);
+      expect(client.getQueryState(obsoletePage)?.isInvalidated).toBe(true);
       expect(client.getQueryState(loadedPage)?.status).toBe('success');
       expect(client.getQueryState(restoredPage)?.status).toBe('success');
       expect(client.getQueryState(restoredPage)?.isInvalidated).toBe(true);

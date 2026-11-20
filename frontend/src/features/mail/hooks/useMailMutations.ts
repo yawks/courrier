@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MailProvider, ComposerAttachment } from '../providers/MailProvider';
 import { MAIL_KEYS } from './useMailQueries';
 import { MailThread, MailMessage, MailFolder } from '../types';
@@ -16,6 +16,34 @@ import { synchronizeOfflineInboxAccount } from './useOfflineMailSync';
 export interface MutationParams {
   accountId: string;
   provider: MailProvider;
+}
+
+const conversationOperations = new WeakMap<QueryClient, Map<string, Promise<void>>>();
+
+// A folder move can replace the message ID while a reply is resolving it.
+// Queue only overlapping conversations; keep the UI and undo timers independent.
+function runConversationOperation(
+  client: QueryClient, accountId: string, conversationIds: string[], operation: () => Promise<void>,
+): Promise<void> {
+  let pending = conversationOperations.get(client);
+  if (!pending) {
+    pending = new Map();
+    conversationOperations.set(client, pending);
+  }
+  const queue = pending;
+  const keys = [...new Set(conversationIds)].map(id => JSON.stringify([accountId, id]));
+  const previous = keys.flatMap(key => {
+    const tail = queue.get(key);
+    return tail ? [tail] : [];
+  });
+  const result = Promise.all(previous).then(operation);
+  // A failed move or send must not block the next operation or trigger a retry.
+  const tail = result.then(() => {}, () => {});
+  for (const key of keys) queue.set(key, tail);
+  void tail.then(() => {
+    for (const key of keys) if (queue.get(key) === tail) queue.delete(key);
+  });
+  return result;
 }
 
 function makeThreadFilter(conversationId: string) {
@@ -331,9 +359,8 @@ export function useMailMutations() {
   });
 
   const bulkMoveMutation = useMutation({
-    mutationFn: async ({ provider, conversationIds, targetFolderId }: MutationParams & { conversationIds: string[]; targetFolderId: string }) => {
-      await provider.bulkMoveToFolder(conversationIds, targetFolderId);
-    },
+    mutationFn: ({ accountId, provider, conversationIds, targetFolderId }: MutationParams & { conversationIds: string[]; targetFolderId: string }) =>
+      runConversationOperation(queryClient, accountId, conversationIds, () => provider.bulkMoveToFolder(conversationIds, targetFolderId)),
     onMutate: ({ accountId, conversationIds }) => bulkOnMutate(accountId, conversationIds),
     onError: (_err, _variables, context: any) => {
       if (context) {
@@ -354,11 +381,11 @@ export function useMailMutations() {
   });
 
   const moveThreadMutation = useMutation({
-    mutationFn: async ({ provider, conversationId, targetFolderId }: MutationParams & { conversationId: string; targetFolderId: string }) => {
+    mutationFn: ({ accountId, provider, conversationId, targetFolderId }: MutationParams & { conversationId: string; targetFolderId: string }) => {
       // Let each provider move the whole conversation. Gmail and JMAP can keep
       // the Sent label/mailbox alongside the destination; EWS deliberately
       // leaves sent items in Sent because an Exchange item has one parent folder.
-      await provider.bulkMoveToFolder([conversationId], targetFolderId);
+      return runConversationOperation(queryClient, accountId, [conversationId], () => provider.bulkMoveToFolder([conversationId], targetFolderId));
     },
     onMutate: async ({ accountId, conversationId }) => {
       const threadsKey = ['mail', accountId, 'threads'];
@@ -451,8 +478,9 @@ export function useMailMutations() {
   });
 
   const sendMailMutation = useMutation({
-    mutationFn: async ({ provider, to, cc, bcc, subject, bodyHtml, attachments, fromIdentityId, inReplyTo, references, replyToItemId, replyToChangeKey, conversationId, replyMessageId, isForward, sendAt }: MutationParams & { to: string[], cc: string[], bcc: string[], subject: string, bodyHtml: string, attachments?: ComposerAttachment[], fromIdentityId?: string; conversationId?: string; replyMessageId?: string; inReplyTo?: string; references?: string; replyToItemId?: string; replyToChangeKey?: string; isForward?: boolean; sendAt?: string }) => {
-      await provider.sendMail({ to, cc, bcc, subject, bodyHtml, attachments, fromIdentityId, inReplyTo, references, replyToItemId, replyToChangeKey, conversationId, replyMessageId, isForward, sendAt });
+    mutationFn: ({ accountId, provider, to, cc, bcc, subject, bodyHtml, attachments, fromIdentityId, inReplyTo, references, replyToItemId, replyToChangeKey, conversationId, replyMessageId, isForward, sendAt }: MutationParams & { to: string[], cc: string[], bcc: string[], subject: string, bodyHtml: string, attachments?: ComposerAttachment[], fromIdentityId?: string; conversationId?: string; replyMessageId?: string; inReplyTo?: string; references?: string; replyToItemId?: string; replyToChangeKey?: string; isForward?: boolean; sendAt?: string }) => {
+      const send = () => provider.sendMail({ to, cc, bcc, subject, bodyHtml, attachments, fromIdentityId, inReplyTo, references, replyToItemId, replyToChangeKey, conversationId, replyMessageId, isForward, sendAt });
+      return conversationId ? runConversationOperation(queryClient, accountId, [conversationId], send) : send();
     },
     // No onMutate/onSettled: scheduleSend owns the optimistic update and post-send polling.
   });

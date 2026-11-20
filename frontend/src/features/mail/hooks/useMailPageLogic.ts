@@ -156,7 +156,7 @@ export function useMailPageLogic() {
   }, [allAccountInfo, allFoldersQuery.allAccountFolders, selectedFolder, selectedFolderAccountId]);
 
   const threadsQuery = useMailThreads(selectedAccountId, selectedFolder, provider, THREAD_PAGE_SIZE, threadOffset);
-  const allThreadsQuery = useAllAccountThreads(selectedFolder, unifiedFolderAccounts, THREAD_PAGE_SIZE, threadOffset);
+  const allThreadsQuery = useAllAccountThreads(selectedFolder, unifiedFolderAccounts, THREAD_PAGE_SIZE, threadOffset, isAllMode);
   const allThreadCountQueries = useQueries({
     queries: unifiedFolderAccounts.map(account => ({
       queryKey: ['mail', account.id, 'thread-count-v2', selectedFolder],
@@ -211,11 +211,15 @@ export function useMailPageLogic() {
   // collapses messages belonging to the same thread (50 requested rows may
   // become 39 conversations). Prefer the authoritative folder total whenever
   // the provider exposes it; keep the page-size heuristic only as a fallback.
-  const hasMoreThreads = threadTotalCount !== undefined
-    ? stableThreads.length < threadTotalCount
-    : isAllMode
-      ? allThreadsQuery.hasMore
-      : rawThreads.length >= THREAD_PAGE_SIZE;
+  const hasMoreThreads = isAllMode
+    ? unifiedFolderAccounts.some((account, index) => {
+      const size = rawThreads.filter(thread => thread.accountId === account.id).length;
+      const total = allThreadCountQueries[index]?.data;
+      return size > 0 && (total === undefined ? size >= THREAD_PAGE_SIZE : threadOffset + THREAD_PAGE_SIZE < total);
+    })
+    : rawThreads.length > 0 && (threadTotalCount === undefined
+      ? rawThreads.length >= THREAD_PAGE_SIZE
+      : threadOffset + (provider?.providerType === 'jmap' ? THREAD_PAGE_SIZE : rawThreads.length) < threadTotalCount);
   const threadsLoadingMore = threadsFetching && threadOffset > 0;
   // A persisted empty array counts as "data" for React Query, so isLoading is
   // false even while the first real network request is running. Treat that
@@ -387,8 +391,8 @@ export function useMailPageLogic() {
     if (previousUnreadCount === undefined || currentUnreadCount === previousUnreadCount) return;
 
     // Folder metadata can finish polling before the paginated thread query.
-    // Refresh every loaded page: reads in another client can lower the count,
-    // and after pagination only the last page still has an active observer.
+    // Reopen page zero for incoming mail. On a decrease, also refresh the
+    // preceding displayed pages, but not unrelated old pagination sessions.
     if (currentUnreadCount > previousUnreadCount) setThreadOffset(0);
     const accountIds = isAllMode
       ? unifiedFolderAccounts.map(account => account.id)
@@ -401,10 +405,11 @@ export function useMailPageLogic() {
       // Restored pages have no queryFn until mounted; keep them stale for reopening.
       void queryClient.refetchQueries({
         queryKey: MAIL_KEYS.threads(accountId, selectedFolder),
-        predicate: query => typeof query.options.queryFn === 'function',
+        predicate: query => typeof query.options.queryFn === 'function'
+          && Number(query.queryKey[5]) <= (currentUnreadCount > previousUnreadCount ? 0 : threadOffset),
       });
     }
-  }, [folderUnreadCounts, isAllMode, queryClient, selectedAccountId, selectedFolder, unifiedFolderAccounts]);
+  }, [folderUnreadCounts, isAllMode, queryClient, selectedAccountId, selectedFolder, unifiedFolderAccounts, threadOffset]);
 
   const sidebarDynamicFolders = useMemo(() => {
     if (isAllMode) return allModeDynamicFolders;
