@@ -150,6 +150,8 @@ pub struct MailSearchQuery {
     pub folder: Option<String>,
     /// 'today', 'yesterday', or 'YYYY-MM-DD'.
     pub date: Option<String>,
+    #[serde(rename = "dateRange")]
+    pub date_range: Option<[i64; 2]>,
 }
 
 #[derive(Serialize, Debug, Clone)]

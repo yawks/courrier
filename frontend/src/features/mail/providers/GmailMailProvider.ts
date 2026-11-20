@@ -1,5 +1,6 @@
 import { fileService } from '../../../shared/services/fileService';
 import { gmailRequest } from './gmailRequest';
+import { searchDateRange } from '../utils/searchDate';
 
 import type { MailAttachment, MailFolder, MailIdentity, MailMessage, MailRecipient, MailSearchQuery, MailThread } from '../types';
 import type { Contact, MailItemRef, MailProvider, SaveDraftParams, SendMailParams } from './MailProvider';
@@ -958,17 +959,6 @@ export class GmailMailProvider implements MailProvider {
 
 // ── Search helpers ────────────────────────────────────────────────────────────
 
-/** Resolve 'today' / 'yesterday' to a YYYY-MM-DD string; pass through otherwise. */
-function resolveSearchDate(date: string): string {
-  const d = new Date();
-  if (date === 'today') return d.toISOString().split('T')[0];
-  if (date === 'yesterday') {
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
-  }
-  return date;
-}
-
 /**
  * Build a Gmail search query string (q parameter) from a MailSearchQuery.
  * Gmail operators: from:, to:, cc:, bcc:, subject:, in:, after:/before:
@@ -994,15 +984,8 @@ export function buildGmailQuery(query: MailSearchQuery): string {
   }
 
   if (query.date) {
-    const resolved = resolveSearchDate(query.date);
-    // Gmail after/before use YYYY/MM/DD format
-    const [y, m, day] = resolved.split('-');
-    const afterDate = `${y}/${m}/${day}`;
-    const nextDay = new Date(resolved);
-    nextDay.setDate(nextDay.getDate() + 1);
-    const [ny, nm, nd] = nextDay.toISOString().split('T')[0].split('-');
-    const beforeDate = `${ny}/${nm}/${nd}`;
-    parts.push(`after:${afterDate} before:${beforeDate}`);
+    const [start, end] = searchDateRange(query.date);
+    parts.push(`after:${start} before:${end}`);
   }
 
   return parts.join(' ');

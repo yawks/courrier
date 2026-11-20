@@ -34,6 +34,7 @@ pub struct ImapProvider {
     folder: Option<String>,
     load_bodies: bool,
     attachments_only: bool,
+    search_day: Option<chrono::NaiveDate>,
 }
 
 impl ImapProvider {
@@ -43,6 +44,7 @@ impl ImapProvider {
             folder: None,
             load_bodies: false,
             attachments_only: false,
+            search_day: None,
         }
     }
     pub fn with_folder(config: ImapConfig, folder: String) -> Self {
@@ -51,6 +53,7 @@ impl ImapProvider {
             folder: Some(folder),
             load_bodies: false,
             attachments_only: false,
+            search_day: None,
         }
     }
     pub fn with_folder_and_bodies(config: ImapConfig, folder: String) -> Self {
@@ -59,6 +62,7 @@ impl ImapProvider {
             folder: Some(folder),
             load_bodies: true,
             attachments_only: false,
+            search_day: None,
         }
     }
 }
@@ -686,8 +690,10 @@ impl MailProvider for ImapProvider {
 
         let count = max_count.unwrap_or(50);
 
+        let criterion = self.search_day.map(|day| format!("ON {}", day.format("%d-%b-%Y")))
+            .unwrap_or_else(|| "ALL".to_owned());
         let search_results = session
-            .search("ALL")
+            .search(criterion)
             .await
             .map_err(|e| format!("IMAP search error: {}", e))?;
         let mut ids: Vec<u32> = search_results.into_iter().collect();
@@ -1485,11 +1491,14 @@ pub async fn imap_list_threads(
     max_count: Option<u32>,
     offset: Option<u32>,
     has_attachment: Option<bool>,
+    date: Option<String>,
 ) -> Result<Vec<MailThread>, String> {
     let offset = offset.unwrap_or(0);
     let count = max_count.unwrap_or(50);
     let mut provider = ImapProvider::new(config);
     provider.attachments_only = has_attachment.unwrap_or(false);
+    provider.search_day = date.map(|day| chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d"))
+        .transpose().map_err(|e| format!("Invalid IMAP search date: {e}"))?;
     let threads = provider
         .list_threads(&folder, Some(count.saturating_add(offset)))
         .await?;

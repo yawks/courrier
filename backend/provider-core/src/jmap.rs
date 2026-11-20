@@ -17,6 +17,28 @@ use tokio::sync::Mutex;
 
 const SINGLE_EMAIL_THREAD_PREFIX: &str = "__jmap_email__:";
 
+fn search_date_filters(query: &MailSearchQuery) -> Result<Vec<EmailFilter>, String> {
+    if query.date.is_none() {
+        return Ok(Vec::new());
+    }
+    let [start, end] = query.date_range.ok_or("Missing date search bounds")?;
+    if start >= end || [start, end].iter().any(|&t| DateTime::from_timestamp(t, 0).is_none()) {
+        return Err("Invalid date search bounds".into());
+    }
+    Ok(vec![EmailFilter::after(start), EmailFilter::before(end)])
+}
+
+#[test]
+fn date_search_restricts_received_at_to_the_requested_local_day() {
+    use serde_json::json;
+    let bounds = ["2026-11-18T23:00:00Z", "2026-11-19T23:00:00Z"];
+    let query = serde_json::from_value(json!({
+        "date": "2026-11-19", "dateRange": bounds.map(|s| DateTime::parse_from_rfc3339(s).unwrap().timestamp())
+    })).unwrap();
+    assert_eq!(serde_json::to_value(search_date_filters(&query).unwrap()).unwrap(),
+        json!([{"after": bounds[0]}, {"before": bounds[1]}]));
+}
+
 fn single_email_thread_id(email_id: &str) -> String {
     format!("{SINGLE_EMAIL_THREAD_PREFIX}{email_id}")
 }
@@ -1685,7 +1707,7 @@ impl MailProvider for JmapProvider {
         let client = get_client(&self.state, &self.config).await?;
         let count = max_count.unwrap_or(50);
 
-        let mut filters: Vec<EmailFilter> = Vec::new();
+        let mut filters = search_date_filters(query)?;
         if query.has_attachment == Some(true) {
             filters.push(EmailFilter::has_attachment(true));
         }

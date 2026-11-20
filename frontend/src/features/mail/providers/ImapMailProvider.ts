@@ -49,7 +49,7 @@ export class ImapMailProvider implements MailProvider {
     };
   }
 
-  async listThreads(folder: string, maxCount?: number, offset = 0, hasAttachment = false): Promise<MailThread[]> {
+  async listThreads(folder: string, maxCount?: number, offset = 0, hasAttachment = false, date?: string): Promise<MailThread[]> {
     if (folder === 'scheduled') return [];
     const targetFolder = this.resolveFolder(folder);
     const threads = await invoke<MailThread[]>('imap_list_threads', {
@@ -58,6 +58,7 @@ export class ImapMailProvider implements MailProvider {
       maxCount,
       offset,
       hasAttachment,
+      date,
     });
     // For IMAP, we encode the folder in the conversation_id because UIDs are folder-specific
     return threads.map(t => ({
@@ -67,7 +68,7 @@ export class ImapMailProvider implements MailProvider {
   }
 
   async searchThreads(query: MailSearchQuery, maxCount?: number): Promise<MailThread[]> {
-    return this.listThreads(query.folder || 'INBOX', maxCount, 0, query.hasAttachment);
+    return this.listThreads(query.folder || 'INBOX', maxCount, 0, query.hasAttachment, query.date);
   }
 
   async getThreadSnippet(conversationId: string): Promise<string> {

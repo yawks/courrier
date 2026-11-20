@@ -1,4 +1,5 @@
 import { mailCommand as invoke } from '../../../shared/api/mailApi';
+import { searchDateRange } from '../utils/searchDate';
 import { fileService } from '../../../shared/services/fileService';
 import { JmapAccount } from '../../../shared/types';
 import { MailAttachment, MailFolder, MailIdentity, MailMessage, MailSearchQuery, MailThread } from '../types';
@@ -59,7 +60,7 @@ export class JmapMailProvider implements MailProvider {
   async searchThreads(query: MailSearchQuery, maxCount?: number): Promise<MailThread[]> {
     return invoke<MailThread[]>('jmap_search_threads', {
       config: this.rustConfig,
-      query,
+      query: query.date ? { ...query, dateRange: searchDateRange(query.date) } : query,
       maxCount,
     });
   }

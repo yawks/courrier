@@ -40,6 +40,7 @@ struct ImapFolder {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ImapList {
+    date: Option<String>,
     has_attachment: Option<bool>,
     config: crate::imap::ImapConfig,
     folder: String,
@@ -705,7 +706,7 @@ pub async fn dispatch(command: &str, value: Value) -> CommandResult {
         }
         "imap_list_threads" => {
             let a: ImapList = args(value)?;
-            output(crate::imap::imap_list_threads(a.config, a.folder, a.max_count, a.offset, a.has_attachment).await)
+            output(crate::imap::imap_list_threads(a.config, a.folder, a.max_count, a.offset, a.has_attachment, a.date).await)
         }
         "imap_get_thread" => {
             let a: ImapThread = args(value)?;

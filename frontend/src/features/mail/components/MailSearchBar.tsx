@@ -7,6 +7,7 @@ import type { MailProvider } from '../providers/MailProvider';
 import type { MailSearchQuery } from '../types';
 import type { RecipientEntry } from './RecipientInput';
 import { isValidEmail } from '../utils';
+import { resolveDateToken } from '../utils/searchDate';
 import { useTranslation } from 'react-i18next';
 
 // ── Token parsing ─────────────────────────────────────────────────────────────
@@ -57,16 +58,6 @@ export function parseSearchInput(raw: string): MailSearchQuery {
   const text = remaining.trim();
   if (text) query.text = text;
   return query;
-}
-
-export function resolveDateToken(value: string): string {
-  const d = new Date();
-  if (value === 'today') return d.toISOString().split('T')[0];
-  if (value === 'yesterday') {
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
-  }
-  return value;
 }
 
 function queryToString(query: MailSearchQuery): string {
