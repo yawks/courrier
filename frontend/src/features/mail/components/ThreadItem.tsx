@@ -325,7 +325,12 @@ export function ThreadItem({ thread, isSelected, isChecked, selectionActive, onL
             )}
           </div>
           <div className="mail-thread-item__top-right">
-            {thread.accountLabel && <span className="mail-thread-item__account-dot" role="img" aria-label={thread.accountLabel} title={thread.accountLabel} style={{ backgroundColor: thread.accountColor }} />}
+            {thread.accountLabel && (
+              <span className="mail-thread-item__account-badge" title={thread.accountLabel}
+                style={{ borderInlineStartColor: thread.accountColor }}>
+                {thread.accountLabel}
+              </span>
+            )}
             {thread.has_attachments && <Paperclip size={12} className="mail-thread-item__clip" />}
             {isSnoozed && (
               <span className="mail-thread-item__snooze-badge" title={snoozeUntil ? `${t('mail.snoozedUntil', "Mis en attente jusqu'au")} ${new Date(snoozeUntil).toLocaleString()}` : t('mail.snoozed', 'Mis en attente')}>

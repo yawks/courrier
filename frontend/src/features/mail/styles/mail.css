@@ -536,18 +536,15 @@
   background: linear-gradient(90deg, var(--skeleton-base), var(--skeleton-highlight), var(--skeleton-base));
   background-size: 200% 100%; animation: mail-skeleton-pulse 1.2s ease-in-out infinite;
 }
-.mail-thread-item__account-dot {
-  flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted);
-}
+.mail-thread-item__top-right:has(.mail-thread-item__account-badge) { max-width: 65%; min-width: 0; }
 .mail-thread-item__account-badge {
-  flex-shrink: 0;
+  min-width: 0; max-width: 12ch; overflow: hidden; text-overflow: ellipsis;
   font-size: calc(10px * var(--font-scale, 1)); line-height: 1.3;
   padding: 1px 5px 1px 4px;
-  border-left: 2px solid;
-  border-radius: 2px;
-  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-inline-start: 3px solid var(--text-muted);
+  border-radius: 4px;
+  background: var(--bg-hover); color: var(--text-muted);
   white-space: nowrap;
-  opacity: 0.85;
   margin-bottom: 1px;
 }
 
