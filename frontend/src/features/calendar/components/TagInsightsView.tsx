@@ -1,6 +1,7 @@
 import { UNTAGGED_HIGHLIGHT } from '../utils/calendarUtils';
 import { Loader2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useInsightsScope } from '../hooks/useInsightsScope';
 import { calculateTagInsights } from '../utils/tagInsights';
 import { CalendarConfig, CalendarGroup, CalendarEvent, Tag, EventTagMapping } from '../../../shared/types';
 import { useTranslation } from 'react-i18next';
@@ -29,36 +30,11 @@ function formatDuration(ms: number): string {
 
 export default function TagInsightsView({ events, eventTags, tags, calendars, groups, viewRange, highlightedTagId, onHighlightTag, highlightingTag }: Props) {
   const { t } = useTranslation();
-  const [selectedGroupId, setSelectedGroupId] = useState<string>(
-    () => localStorage.getItem('insights-group') ?? ''
-  );
-  const [selectedCalendarId, setSelectedCalendarId] = useState<string>(
-    () => localStorage.getItem('insights-calendar') ?? ''
-  );
-
-  const availableCalendars = useMemo(() => {
-    if (!selectedGroupId) return calendars.filter(cal => !cal.shared);
-    return calendars.filter((c) => !c.shared && (c.groupId ?? 'default') === selectedGroupId);
-  }, [calendars, selectedGroupId]);
-
-  const handleGroupChange = (groupId: string) => {
-    setSelectedGroupId(groupId);
-    localStorage.setItem('insights-group', groupId);
-    if (selectedCalendarId) {
-      const cal = calendars.find((c) => c.id === selectedCalendarId);
-      if (cal && groupId && (cal.groupId ?? 'default') !== groupId) {
-        setSelectedCalendarId('');
-        localStorage.setItem('insights-calendar', '');
-      }
-    }
-  };
+  const scope = useInsightsScope(calendars, groups, true);
 
   const filtered = useMemo(() => {
     return events.filter((event) => {
-      const cal = calendars.find((c) => c.id === event.calendarId);
-      if (!cal || cal.shared) return false;
-      if (selectedCalendarId && event.calendarId !== selectedCalendarId) return false;
-      if (selectedGroupId && (cal.groupId ?? 'default') !== selectedGroupId) return false;
+      if (!scope.ids.has(event.calendarId)) return false;
       if (viewRange) {
         const evStart = new Date(event.start).getTime();
         const evEnd = new Date(event.end).getTime();
@@ -66,7 +42,7 @@ export default function TagInsightsView({ events, eventTags, tags, calendars, gr
       }
       return true;
     });
-  }, [events, calendars, selectedGroupId, selectedCalendarId, viewRange]);
+  }, [events, scope.ids, viewRange]);
 
   const stats = useMemo(
     () => calculateTagInsights(filtered, eventTags, tags, viewRange, calendars),
@@ -81,25 +57,24 @@ export default function TagInsightsView({ events, eventTags, tags, calendars, gr
       {/* Filters */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
         <select
-          value={selectedGroupId}
-          onChange={(e) => handleGroupChange(e.target.value)}
+          value={scope.groupId}
+          aria-label={t('calendarStats.group')}
+          onChange={(e) => scope.chooseGroup(e.target.value)}
           className="insights-select"
         >
           <option value="">{t('insights.allGroups')}</option>
-          {groups.filter(g => g.id !== 'other-calendars').map((g) => (
+          {scope.groupOptions.map((g) => (
             <option key={g.id} value={g.id}>{g.name}</option>
           ))}
         </select>
         <select
-          value={selectedCalendarId}
-          onChange={(e) => {
-            setSelectedCalendarId(e.target.value);
-            localStorage.setItem('insights-calendar', e.target.value);
-          }}
+          value={scope.calendarId}
+          aria-label={t('calendarStats.calendar')}
+          onChange={(e) => scope.chooseCalendar(e.target.value)}
           className="insights-select"
         >
           <option value="">{t('insights.allCalendars')}</option>
-          {availableCalendars.map((c) => (
+          {scope.calendarOptions.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </select>

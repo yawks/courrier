@@ -1,5 +1,6 @@
 import {
   ChevronLeft,
+  ChartColumn,
   ChevronRight,
   Ban,
   CalendarCheck,
@@ -45,13 +46,14 @@ interface Props {
   readonly loading: boolean;
   readonly onToggleSidebar: () => void;
   readonly onSearch: () => void;
+  readonly onStats: () => void;
   readonly visibleEventStatuses: ReadonlySet<EventVisibilityStatus>;
   readonly onToggleEventStatus: (status: EventVisibilityStatus) => void;
 }
 
 export default function AppHeader({
   view, onViewChange, onPrev, onNext, onToday, onRefresh, dateLabel, loading, onToggleSidebar, onSearch,
-  visibleEventStatuses, onToggleEventStatus,
+  visibleEventStatuses, onToggleEventStatus, onStats,
 }: Props) {
   const { t } = useTranslation();
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -110,6 +112,13 @@ export default function AppHeader({
         {mobileMenuOpen && (
           <div className="mail-actions-menu calendar-mobile-more-menu__content" role="menu" aria-label={t('header.changeView')}>
             <div className="calendar-mobile-more-menu__label">{t('header.changeView')}</div>
+            <button type="button" role="menuitem" className="mail-actions-menu__item" onClick={() => {
+              mobileMenuRef.current?.querySelector('button')?.focus();
+              setMobileMenuOpen(false);
+              onStats();
+            }}>
+              <ChartColumn size={16} aria-hidden="true" /> {t('calendarStats.title')}
+            </button>
             {VIEW_TYPES.map((mobileView) => (
               <button
                 type="button"
@@ -158,6 +167,9 @@ export default function AppHeader({
       <span className="header-date-label">{dateLabel}</span>
 
       <div className="header-spacer app-mobile-header__spacer" />
+      <button type="button" className="btn-icon calendar-header-desktop-action" onClick={onStats} title={t('calendarStats.title')} aria-label={t('calendarStats.title')}>
+        <ChartColumn size={17} aria-hidden="true" />
+      </button>
 
       <button className="btn-search app-mobile-header__search" onClick={onSearch} title={t('search.open')}>
         <Search size={16} />

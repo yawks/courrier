@@ -1,4 +1,24 @@
 {
+  "calendarStats": {
+    "title": "Calendar statistics",
+    "period": "Reporting period",
+    "quarter": "Quarter",
+    "weekNumber": "W{{n}} · {{year}}",
+    "quarterNumber": "Q{{n}} · {{year}}",
+    "trend_quarter": "Time booked by month",
+    "byTag": "Time booked by tag",
+    "week": "Week",
+    "month": "Month",
+    "year": "Year",
+    "busy": "Time booked",
+    "events": "Events",
+    "trend_week": "Time booked by day",
+    "trend_month": "Time booked by week",
+    "trend_year": "Time booked by month",
+    "group": "Calendar group",
+    "calendar": "Calendar",
+    "scope": "Based on synced events from the selected calendars, excluding shared calendars. Only timed, accepted or personal appointments count. Overlapping time is counted once."
+  },
   "exchangeBusy": "Exchange is temporarily busy. Try again in {{seconds}} s.",
   "eventOptions": {
   "type": "Event type",

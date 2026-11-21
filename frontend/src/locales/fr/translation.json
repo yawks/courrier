@@ -1,4 +1,24 @@
 {
+  "calendarStats": {
+    "title": "Statistiques du calendrier",
+    "period": "Période analysée",
+    "quarter": "Trimestre",
+    "weekNumber": "S{{n}} · {{year}}",
+    "quarterNumber": "Q{{n}} · {{year}}",
+    "trend_quarter": "Temps occupé par mois",
+    "byTag": "Temps occupé par tag",
+    "week": "Semaine",
+    "month": "Mois",
+    "year": "Année",
+    "busy": "Temps occupé",
+    "events": "Évènements",
+    "trend_week": "Temps occupé par jour",
+    "trend_month": "Temps occupé par semaine",
+    "trend_year": "Temps occupé par mois",
+    "group": "Groupe de calendriers",
+    "calendar": "Calendrier",
+    "scope": "D’après les évènements synchronisés des calendriers sélectionnés, hors calendriers partagés. Seuls les rendez-vous acceptés ou personnels, avec un horaire, sont comptés. Les créneaux qui se chevauchent ne sont comptés qu’une fois."
+  },
   "exchangeBusy": "Exchange est temporairement occupé. Réessayez dans {{seconds}} s.",
   "eventOptions": {
   "type": "Type d’évènement",

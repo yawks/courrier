@@ -10,6 +10,7 @@ import { X } from 'lucide-react';
 import AppHeader, { EventVisibilityStatus } from './components/AppHeader';
 import Calendar from '@toast-ui/react-calendar';
 import SearchModal from './components/SearchModal';
+import CalendarStats from './components/CalendarStats';
 import SearchResultsView from './components/SearchResultsView';
 import CreateEventModal from './components/CreateEventModal';
 import EventModal from './components/EventModal';
@@ -29,6 +30,7 @@ export default function CalendarPage() {
   const [isMobile, setIsMobile] = useState(() => globalThis.matchMedia?.('(max-width: 700px)').matches ?? false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<CalendarEvent | null>(null);
   const [highlightingTag, setHighlightingTag] = useState<string | null>(null);
   const highlightBusy = useRef(false);
@@ -337,10 +339,12 @@ export default function CalendarPage() {
         loading={loading}
         onToggleSidebar={toggleSidebar}
         onSearch={() => setSearchOpen(true)}
+        onStats={() => setStatsOpen(true)}
         visibleEventStatuses={visibleEventStatuses}
         onToggleEventStatus={handleToggleEventStatus}
       />
 
+      {statsOpen && <CalendarStats date={currentDate} events={events} calendars={calendars} groups={groups} tags={tags} eventTags={eventTags} onClose={() => setStatsOpen(false)} />}
       <EventCreationStatus operations={eventCreations} onDismiss={dismissEventCreation} onRetry={retryEventCreation} onRecheck={recheckEventCreation} />
       <div className="app-body">
         {isMobile && mobileSidebarOpen && (
