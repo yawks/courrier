@@ -1,4 +1,4 @@
-import { forwardRef, useState, useEffect, useRef, useImperativeHandle } from 'react';
+import { Fragment, forwardRef, useState, useEffect, useRef, useImperativeHandle } from 'react';
 import { MailThread } from '../types';
 import { RefreshCw, SearchX, Inbox, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +29,9 @@ export interface ThreadListProps {
   readonly isInDraftsFolder?: boolean;
   readonly isSearchMode?: boolean;
   readonly draftConversationIds?: Set<string>;
-  readonly sourceColor?: string;
+  readonly archiveAction?: (thread: MailThread) => (() => void) | undefined;
+  readonly snoozeAction?: (thread: MailThread) => (() => void) | undefined;
+  readonly selectedAccountId?: string;
   readonly onSelect: (t: MailThread) => void;
   readonly onToggleRead: (t: MailThread) => void;
   readonly onDelete: (t: MailThread) => void;
@@ -64,7 +66,7 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
       isInDraftsFolder = false,
       isSearchMode = false,
       draftConversationIds,
-      sourceColor,
+      archiveAction, snoozeAction, selectedAccountId,
       onSelect,
       onToggleRead,
       onDelete,
@@ -81,6 +83,7 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
   ) => {
     const { t } = useTranslation();
     const lastCheckedIdRef = useRef<string | null>(null);
+    const suppressReleaseClick = useRef(false);
     const threadVersionsRef = useRef<Map<string, string> | null>(null);
     const arrivalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [arrivingIds, setArrivingIds] = useState<Set<string>>(new Set());
@@ -272,6 +275,16 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
     const visibleThreads = (!isSearchMode && filter === 'unread')
       ? threads.filter(t => t.unread_count > 0)
       : threads;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const monday = new Date(today);
+    monday.setDate(today.getDate() - (today.getDay() + 6) % 7);
+    const showPeriods = !isSearchMode && !isInScheduledFolder && !isInSnoozedFolder;
+    const periods = showPeriods ? visibleThreads.map(thread => {
+      const received = Date.parse(thread.last_delivery_time);
+      if (received >= today.getTime()) return 'mail.period.today';
+      return received >= monday.getTime() ? 'mail.period.week' : 'mail.period.older';
+    }) : [];
 
     const toolbar = (
       <div className="mail-thread-toolbar">
@@ -336,7 +349,6 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
                   </span>
                   <span className="mail-thread-list-skeleton__subject" />
                   <span className="mail-thread-list-skeleton__preview" />
-                  <span className="mail-thread-list-skeleton__preview mail-thread-list-skeleton__preview--short" />
                 </span>
               </div>
             ))}
@@ -345,17 +357,13 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
       );
     }
 
-    const countChip = !isSearchMode && (
-      <div className="mail-thread-list__count-chip">
-        <span>
-          {totalCount === undefined || filter === 'unread'
-            ? visibleThreads.length
-            : `${visibleThreads.length} / ${Math.max(visibleThreads.length, totalCount)}`}{' '}
-          {t('mail.conversations', 'conversations')}
-        </span>
-      </div>
+    const countFooter = !isSearchMode && (
+      <footer className="mail-thread-list__count-chip">
+        <span>{totalCount === undefined || filter === 'unread'
+          ? visibleThreads.length
+          : `${visibleThreads.length} / ${Math.max(visibleThreads.length, totalCount)}`} {t('mail.conversations')}</span>
+      </footer>
     );
-
     if (visibleThreads.length === 0) {
       return (
         <div className="mail-thread-list-wrapper">
@@ -373,7 +381,7 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
               </p>
             </div>
           </div>
-          {countChip}
+          {countFooter}
         </div>
       );
     }
@@ -381,7 +389,15 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
     return (
       <div className="mail-thread-list-wrapper">
         {toolbar}
-        <div className="mail-thread-list" ref={containerRef}>
+        <div className={`mail-thread-list${selectedThreadIds.size ? ' mail-thread-list--selecting' : ''}`} ref={containerRef}
+          onPointerDownCapture={() => { suppressReleaseClick.current = false; }}
+          onClickCapture={event => {
+            // Showing the selection header can shift a different row under the finger.
+            if (!suppressReleaseClick.current || event.detail === 0) return;
+            suppressReleaseClick.current = false;
+            event.preventDefault();
+            event.stopPropagation();
+          }}>
           {pullIndicator}
           {selectedThreadIds.size > 0 && (
             <div className="mail-mobile-selection-header">
@@ -391,28 +407,28 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
               </button>
             </div>
           )}
-          {visibleThreads.map((thread) => (
+          {visibleThreads.map((thread, index) => (
+            <Fragment key={(thread.accountId ?? '') + '_' + thread.conversation_id}>
+            {periods[index] && periods[index] !== periods[index - 1] && (
+              <h3 className="mail-thread-period">{t(periods[index])}</h3>
+            )}
             <ThreadItem
-              key={(thread.accountId ?? '') + '_' + thread.conversation_id}
               thread={thread}
-              isSelected={thread.conversation_id === selectedId}
+              isSelected={thread.conversation_id === selectedId && (!selectedAccountId || !thread.accountId || thread.accountId === selectedAccountId)}
               isChecked={selectedThreadIds.has(thread.conversation_id)}
+              selectionActive={selectedThreadIds.size > 0}
+              onLongPress={() => { suppressReleaseClick.current = true; }}
               snoozeUntil={thread.snoozed_until ?? snoozedMap[thread.conversation_id]}
               isInSnoozedFolder={isInSnoozedFolder}
               isSentFolder={isSentFolder}
               isInScheduledFolder={isInScheduledFolder}
               isInDraftsFolder={isInDraftsFolder}
               hasDraft={draftConversationIds?.has(thread.conversation_id) ?? false}
-              sourceColor={sourceColor}
+              onArchive={archiveAction?.(thread)}
+              onSnooze={snoozeAction?.(thread)}
               provider={resolveProvider?.(thread) ?? provider}
               animateArrival={arrivingIds.has(thread.conversation_id)}
-              onSelect={clickedThread => {
-                if (selectedThreadIds.size > 0 && globalThis.matchMedia?.("(max-width: 700px)").matches) {
-                  onToggleSelect(clickedThread);
-                  return;
-                }
-                onSelect(clickedThread);
-              }}
+              onSelect={onSelect}
               onToggleRead={onToggleRead}
               onDelete={onDelete}
               onToggleCheck={(clickedThread, shiftKey) => {
@@ -435,6 +451,7 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
                 }
               }}
             />
+            </Fragment>
           ))}
           {loadingMore && (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '12px', opacity: 0.5 }}>
@@ -443,7 +460,7 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
           )}
           {hasMore && <div ref={loadMoreSentinelRef} className="mail-thread-list__load-more-sentinel" aria-hidden="true" />}
         </div>
-        {countChip}
+        {countFooter}
       </div>
     );
   }

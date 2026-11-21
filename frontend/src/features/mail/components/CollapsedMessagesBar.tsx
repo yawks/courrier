@@ -1,33 +1,21 @@
-import { MailMessage } from '../types';
-import { MoreHorizontal } from 'lucide-react';
-import { useTheme } from '../../../shared/store/ThemeStore';
-import { senderColor } from '../utils';
+import { ChevronsUpDown } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { MailMessage } from '../types';
+import { readerName } from '../utils/threadPresentation';
 
-export interface CollapsedMessagesBarProps {
-  readonly messages: MailMessage[];
-  readonly onExpand: () => void;
-}
-
-export function CollapsedMessagesBar({ messages, onExpand }: CollapsedMessagesBarProps) {
-  const { resolved } = useTheme();
-  const isDark = resolved === 'dark';
-
-  const senders = messages.map(m => m.from_name ?? m.from_email ?? '?');
-  const uniqueSenders = senders.filter((s, i) => senders.indexOf(s) === i);
-
-  return (
-    <button type="button" className="mail-collapsed-bar" onClick={onExpand}>
-      <MoreHorizontal size={14} className="mail-collapsed-bar__dots" />
-      <span className="mail-collapsed-bar__senders">
-        {uniqueSenders.map((name, i) => (
-          <span key={name} style={{ color: senderColor(name, isDark), fontWeight: 700 }}>
-            {name}{i < uniqueSenders.length - 1 ? ', ' : ''}
-          </span>
-        ))}
-      </span>
-      <span className="mail-collapsed-bar__count">
-        {messages.length} message{messages.length > 1 ? 's' : ''} masqué{messages.length > 1 ? 's' : ''}
-      </span>
-    </button>
-  );
+export function CollapsedMessagesBar({ messages, names, onExpand }: {
+  messages: MailMessage[]; names: ReadonlyMap<string, string>; onExpand: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const last = messages.at(-1);
+  if (!last) return null;
+  const sender = readerName({ name: last.from_name, email: last.from_email ?? '' }, names) || t('mail.unknown');
+  const date = new Date(last.date_time_received);
+  return <button type="button" className="mail-collapsed-bar" onClick={onExpand} aria-expanded={false}>
+    <ChevronsUpDown size={15} aria-hidden="true" />
+    <strong>{t('mail.reader.previous', { count: messages.length })}</strong>
+    <span>· {t('mail.reader.lastFrom', { sender })}
+      {Number.isFinite(date.getTime()) && `, ${date.toLocaleString(i18n.language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`}
+    </span>
+  </button>;
 }

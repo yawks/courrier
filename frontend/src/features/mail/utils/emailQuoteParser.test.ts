@@ -320,10 +320,10 @@ describe('processEmailQuotes — blockquote', () => {
     expect(el.querySelector('.qt-inner')?.textContent).toContain('Actual older message body');
   });
 
-  it('exposes an accessible three-dot toggle', () => {
+  it('exposes a visible label and the expansion state', () => {
     const el = parse('<div class="yahoo_quoted">Quoted message</div>');
     const button = el.querySelector<HTMLButtonElement>('.qt-toggle');
-    expect(button?.textContent).toBe('•••');
+    expect(button?.textContent).toBe(OPTS.label);
     expect(button?.getAttribute('aria-expanded')).toBe('false');
     button?.click();
     expect(button?.getAttribute('aria-expanded')).toBe('true');

@@ -105,7 +105,7 @@ export default function App() {
       </VaultProvider>
       </OfflineMailProvider>
       </ThemeProvider>
-      {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
+      {import.meta.env.DEV && new URLSearchParams(location.search).has('queryDevtools') && <ReactQueryDevtools initialIsOpen={false} />}
     </QueryPersistenceProvider>
   );
 }

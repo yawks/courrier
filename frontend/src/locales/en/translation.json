@@ -580,6 +580,16 @@
     "messageContentReload": "Reload content",
     "noAccount": "No mail account configured. Add an Exchange or Google account in Settings.",
     "allAccounts": "All accounts",
+    "sidebar": { "favorites": "Favorites", "folders": "Folders", "archive": "Archive", "hide": "Hide folders", "other_one": "{{count}} other folder", "other_other": "{{count}} other folders", "expand": "Expand {{name}}", "collapse": "Collapse {{name}}" },
+    "quickSnooze": "Snooze until tomorrow at 9 AM",
+    "reader": {
+      "messages_one": "{{count}} message", "messages_other": "{{count}} messages",
+      "previous_one": "{{count}} previous message", "previous_other": "{{count}} previous messages",
+      "lastFrom": "last from {{sender}}", "quickReply": "Reply to all…",
+      "showQuote": "Show quoted message", "hideQuote": "Hide quoted message"
+    },
+    "threadType": { "external": "External", "jira": "Jira" },
+    "period": { "today": "Today", "week": "This week", "older": "Older" },
     "contactSync": {
       "running": "Contacts: {{folder}} · {{scanned}} scanned · {{inserted}} new",
       "complete": "Contacts: synchronized",

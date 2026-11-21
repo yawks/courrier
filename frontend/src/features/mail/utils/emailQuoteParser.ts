@@ -1,5 +1,7 @@
 export interface QuoteParserOptions {
   label: string;
+  showLabel?: string;
+  hideLabel?: string;
   quoteMarker?: string | null;
   attributionTemplate?: string;
   /** Keep the first detected quoted message visible (useful for invitation previews). */
@@ -16,8 +18,6 @@ export function processEmailQuotes(ew: Element, opts: QuoteParserOptions): void 
   const { label, quoteMarker, attributionTemplate, expandFirstQuote = false } = opts;
   let firstQuoteExpanded = false;
 
-  const COLORS = ['hsl(210,70%,55%)', 'hsl(145,55%,45%)', 'hsl(35,80%,50%)', 'hsl(300,45%,55%)'];
-  const BG_RGBS: [number, number, number][] = [[100, 160, 220], [60, 180, 100], [220, 150, 50], [180, 80, 200]];
 
   const DIVIDER_RE = [
     /^-{2,}\s*(?:original|forwarded)\s+message\s*-{2,}$/i,
@@ -242,28 +242,16 @@ export function processEmailQuotes(ew: Element, opts: QuoteParserOptions): void 
   }
 
   function makeToggle(depth: number, attribution?: string | null): { wrapper: HTMLElement; inner: HTMLElement } {
-    const d = depth % 4;
-    const color = COLORS[d];
-    const rgb = BG_RGBS[d];
     const w = document.createElement('div');
     w.className = 'qt';
     w.dataset.quoteDepth = String(depth + 1);
-    w.style.borderLeft = `3px solid ${color}`;
-    w.style.background = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.06)`;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'qt-toggle';
-    btn.style.color = color;
-    btn.title = label;
-    btn.setAttribute('aria-label', label);
     const initiallyExpanded = expandFirstQuote && !firstQuoteExpanded;
     if (initiallyExpanded) firstQuoteExpanded = true;
     btn.setAttribute('aria-expanded', String(initiallyExpanded));
-    const dots = document.createElement('span');
-    dots.className = 'qt-dots';
-    dots.setAttribute('aria-hidden', 'true');
-    dots.textContent = '•••';
-    btn.appendChild(dots);
+    btn.textContent = (initiallyExpanded ? opts.hideLabel : opts.showLabel) ?? label;
     const inner = document.createElement('div');
     inner.className = 'qt-inner';
     inner.style.display = initiallyExpanded ? '' : 'none';
@@ -278,6 +266,7 @@ export function processEmailQuotes(ew: Element, opts: QuoteParserOptions): void 
       const open = inner.style.display !== 'none';
       inner.style.display = open ? 'none' : '';
       btn.setAttribute('aria-expanded', String(!open));
+      btn.textContent = (open ? opts.showLabel : opts.hideLabel) ?? label;
     });
     return { wrapper: w, inner };
   }

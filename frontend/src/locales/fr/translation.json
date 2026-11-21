@@ -580,6 +580,8 @@
     "messageContentReload": "Recharger le contenu",
     "noAccount": "Aucun compte mail configuré. Ajoutez un compte Exchange ou Google dans les paramètres.",
     "allAccounts": "Tous les comptes",
+    "sidebar": { "favorites": "Favoris", "folders": "Dossiers", "archive": "Archive", "hide": "Masquer les dossiers", "other_one": "{{count}} autre dossier", "other_other": "{{count}} autres dossiers", "expand": "Déplier {{name}}", "collapse": "Replier {{name}}" },
+    "period": { "today": "Aujourd’hui", "week": "Cette semaine", "older": "Plus ancien" },
     "contactSync": {
       "running": "Contacts : {{folder}} · {{scanned}} analysés · {{inserted}} nouveaux",
       "complete": "Contacts : synchronisés",
@@ -596,6 +598,14 @@
     "markAsRead": "Marquer comme lu",
     "markAsUnread": "Marquer comme non lu",
     "archiveThread": "Archiver",
+    "quickSnooze": "Mettre en attente jusqu’à demain à 9 h",
+    "reader": {
+      "messages_one": "{{count}} message", "messages_other": "{{count}} messages",
+      "previous_one": "{{count}} message précédent", "previous_other": "{{count}} messages précédents",
+      "lastFrom": "dernier de {{sender}}", "quickReply": "Répondre à tous…",
+      "showQuote": "Afficher le message cité", "hideQuote": "Masquer le message cité"
+    },
+    "threadType": { "external": "Externe", "jira": "Jira" },
     "deleteThread": "Supprimer",
     "selectThread": "Sélectionnez une conversation",
     "snoozedUntil": "Mis en attente jusqu'au",

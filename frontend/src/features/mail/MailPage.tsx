@@ -21,7 +21,8 @@ import {
 import { ComposerRestoreData, MailMessage, MailThread } from './types';
 import type { NativeNotificationThread } from '../../shared/platform/types';
 import { NewMessageComposer, NewMessageComposerHandle } from "./components/NewMessageComposer";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { archiveDestination } from './utils/threadPresentation';
 
 import AppViewMenu from '../../shared/components/AppViewMenu';
 import { AttachmentPreviewModal } from "./components/AttachmentPreviewModal";
@@ -524,6 +525,19 @@ export default function MailApp() {
   const startNewMessageRef = useRef(startNewMessage);
   startNewMessageRef.current = startNewMessage;
   useEffect(() => {
+    if (!allMailAccounts.length || composing || replyingTo || attachmentPreview || statsOpen) return;
+    const composeShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.key.toLowerCase() !== 'c'
+        || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
+        || document.querySelector('[role="dialog"],dialog[open]')
+        || (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input,textarea,select,[role="textbox"]')))) return;
+      event.preventDefault();
+      startNewMessageRef.current();
+    };
+    window.addEventListener('keydown', composeShortcut);
+    return () => window.removeEventListener('keydown', composeShortcut);
+  }, [allMailAccounts.length, composing, replyingTo, attachmentPreview, statsOpen]);
+  useEffect(() => {
     const save = () => saveSharedDraftRef.current();
     globalThis.addEventListener('courrier:share-save', save);
     return () => globalThis.removeEventListener('courrier:share-save', save);
@@ -752,9 +766,15 @@ export default function MailApp() {
   })();
   const selectedFolderTotal = searchQuery ? displayedThreads.length : Math.max(displayedThreads.length, threadTotalCount ?? 0);
 
-  return (
-    <div className={`mail-app${selectedThread ? ' mail-app--detail-open' : ''}`}>
-      <header className="header app-shell-header app-mobile-header">
+  const [compactShell, setCompactShell] = useState(() => window.matchMedia('(max-width: 700px), (pointer: coarse) and (orientation: landscape) and (max-height: 600px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 700px), (pointer: coarse) and (orientation: landscape) and (max-height: 600px)');
+    const update = () => setCompactShell(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const inColumns = !compactShell && allMailAccounts.length > 0;
+  const viewControls = <>
         <button
           className="btn-icon app-mobile-header__sidebar"
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -763,11 +783,9 @@ export default function MailApp() {
           <Menu size={20} />
         </button>
         <AppViewMenu current="mail" />
-
-        <div className="header-spacer mail-header-push app-mobile-header__spacer" />
-        <MailSearchBar activeQuery={searchQuery} onSearch={handleSearch} contacts={contacts} provider={provider} />
-        <div className="header-spacer mail-header-gap" />
-
+  </>;
+  const search = <MailSearchBar activeQuery={searchQuery} onSearch={handleSearch} contacts={contacts} provider={provider} />;
+  const utilities = <>
         {sidebarCollapsed && (
           <button
             className="btn-icon mail-header-desktop-action"
@@ -793,6 +811,15 @@ export default function MailApp() {
         >
           <Settings size={17} />
         </Link>
+  </>;
+  return (
+    <div className={`mail-app${selectedThread ? ' mail-app--detail-open' : ''}`}>
+      {!inColumns && <header className="header app-shell-header app-mobile-header">
+        {viewControls}
+        <div className="header-spacer mail-header-push app-mobile-header__spacer" />
+        {search}
+        <div className="header-spacer mail-header-gap" />
+        {utilities}
         <div className="mail-mobile-more-menu app-mobile-header__more">
           <button
             type="button"
@@ -826,7 +853,7 @@ export default function MailApp() {
             </>
           )}
         </div>
-      </header>
+      </header>}
 
       {error && (
         <div className="mail-error-banner" role="alert">
@@ -851,25 +878,22 @@ export default function MailApp() {
         </div>
       ) : (
         <div className="mail-body">
-          {allMailAccounts.length > 1 && (
-            <nav className="mail-account-tabs">
-              <button
+            <nav className="mail-account-tabs" aria-label={t('mail.accounts')}>
+              {allMailAccounts.length > 1 && <button
                 type="button"
                 className={`mail-account-tab${isAllMode ? ' mail-account-tab--active' : ''}`}
                 onClick={() => selectAccount(ALL_ACCOUNTS_ID)}
                 title={t('mail.allAccounts', 'All accounts')}
+                aria-label={t('mail.allAccounts')}
+                aria-pressed={isAllMode}
               >
-                <span className="mail-account-tab__stripe" style={{ background: 'var(--text-muted)' }} />
-                <span className="mail-account-tab__label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Layers size={13} />
-                </span>
+                <Layers size={16} />
                 {(allAccountsUnreadCounts['inbox'] ?? 0) > 0 && (
                   <span className="mail-account-tab__badge">
-                    {Math.min(allAccountsUnreadCounts['inbox']!, 99)}
+                    {allAccountsUnreadCounts.inbox > 99 ? '99+' : allAccountsUnreadCounts.inbox}
                   </span>
                 )}
-              </button>
-              <div className="mail-account-tab__divider" />
+              </button>}
               {allMailAccounts.map(acc => {
                 const label = (() => {
                   const atIdx = acc.email.indexOf('@');
@@ -879,33 +903,30 @@ export default function MailApp() {
                 const isSelected = acc.id === selectedAccountId;
                 const accInboxUnread = buildUnreadCounts(allAccountFolders.get(acc.id) ?? [])['inbox'] ?? 0;
                 return (
-                  <Fragment key={acc.id}>
                     <button
+                      key={acc.id}
                       type="button"
                       className={`mail-account-tab${isSelected ? ' mail-account-tab--active' : ''}`}
                       onClick={() => selectAccount(acc.id)}
                       title={acc.email}
-                      >
-                      <span
-                        className="mail-account-tab__stripe"
-                        style={{ background: acc.color ?? 'var(--primary)' }}
-                        />
-                      <span className="mail-account-tab__label">{label}</span>
+                      aria-label={acc.email}
+                      aria-pressed={isSelected}
+                      style={{ '--mail-account-color': acc.color ?? 'var(--primary)' } as CSSProperties}
+                    >
+                      {label.charAt(0)}
                       {accInboxUnread > 0 && (
                         <span className="mail-account-tab__badge">
-                          {Math.min(accInboxUnread, 99)}
+                          {accInboxUnread > 99 ? '99+' : accInboxUnread}
                         </span>
                       )}
                     </button>
-                  <div className="mail-account-tab__divider" />
-                  </Fragment>
                 );
               })}
             </nav>
-          )}
           {!sidebarCollapsed && (
             <>
-              <div style={{ width: sidebarWidth, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+              <div className="mail-navigation-column" style={{ width: sidebarWidth }}>
+                {inColumns && <div className="mail-column-nav">{viewControls}</div>}
                 {allMailAccounts.length > 1 && (
                   <div className="mail-mobile-account-picker">
                     <div className="mail-mobile-account-picker__title">{t('mail.accounts')}</div>
@@ -957,6 +978,7 @@ export default function MailApp() {
                     ? allMailAccounts.some(account => mailCapabilitiesByAccount.get(account.id)?.scheduledSend.supported)
                     : mailCapabilitiesByAccount.get(selectedAccountId)?.scheduledSend.supported === true}
                 />
+                {inColumns && <div className="mail-column-utilities">{utilities}</div>}
                 {contactBackfillStatus.state !== 'idle' && (
                   <div style={{ padding: '6px 12px', fontSize: 11, opacity: 0.65 }} title={contactBackfillStatus.error}>
                     {contactBackfillStatus.state === 'running' && t('mail.contactSync.running', {
@@ -982,12 +1004,16 @@ export default function MailApp() {
           )}
 
           <div className="mail-thread-list-panel" style={{ width: threadListWidth, height: '100%', position: 'relative', zIndex: 1 }}>
+            {inColumns && <>
+              {sidebarCollapsed && <div className="mail-column-nav">{viewControls}{utilities}</div>}
+              <div className="mail-column-search">{search}</div>
+            </>}
             <ThreadList
+              totalCount={threadTotalCount}
               ref={threadListRef}
               threads={searchQuery ? searchResults : threads}
               loading={searchQuery ? searchLoading : threadsLoading}
               loadingMore={searchQuery ? false : threadsLoadingMore}
-              totalCount={searchQuery ? undefined : threadTotalCount}
               unreadCount={searchQuery ? undefined : folderUnreadCounts[selectedFolder]}
               scrollResetKey={`${selectedAccountId}:${selectedFolder}:${searchQuery ? 'search' : 'threads'}`}
               hasMore={!searchQuery && hasMoreThreads}
@@ -996,13 +1022,24 @@ export default function MailApp() {
               refreshing={!searchQuery && threadsRefreshing}
               isSearchMode={!!searchQuery}
               selectedId={selectedThread?.conversation_id ?? null}
+              selectedAccountId={selectedThread?.accountId}
               snoozedMap={snoozedMap}
               isInSnoozedFolder={isInSnoozedFolder}
               isSentFolder={selectedFolder === 'sentitems'}
               isInScheduledFolder={selectedFolder === 'scheduled'}
               isInDraftsFolder={selectedFolder === 'drafts'}
               draftConversationIds={draftConversationIds}
-              sourceColor={allMailAccounts.find(account => account.id === selectedAccountId)?.color}
+              archiveAction={thread => {
+                const folders = isAllMode ? allAccountFolders.get(thread.accountId ?? '') ?? [] : allFolders;
+                const id = archiveDestination(folders, resolveProvider(thread.accountId)?.providerType);
+                return id && id !== selectedFolder ? () => void handleMove(id, thread) : undefined;
+              }}
+              snoozeAction={thread => mailCapabilitiesByAccount.get(thread.accountId ?? selectedAccountId)?.snooze ? () => {
+                const morning = new Date();
+                morning.setDate(morning.getDate() + 1);
+                morning.setHours(9, 0, 0, 0);
+                void handleSnooze(morning.toISOString(), thread);
+              } : undefined}
               onSelect={handleSelectThread}
               onToggleRead={handleToggleThreadRead}
               onDelete={handleDeleteThread}

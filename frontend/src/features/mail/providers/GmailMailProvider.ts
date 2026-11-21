@@ -377,13 +377,14 @@ export class GmailMailProvider implements MailProvider {
     if (folder === 'scheduled') return [];
     const token = await this.token();
     const label = folderToLabel(folder);
-    if (!label) return [];
+    const search = folder === 'archive' ? 'in:archive' : folder === 'snoozed' ? 'is:snoozed' : undefined;
+    if (!label && !search) return [];
 
     // Gmail's SNOOZED system label is not usable as a labelIds filter via the API;
     // use the search operator instead.
-    const params = folder === 'snoozed'
-      ? new URLSearchParams({ q: 'is:snoozed', maxResults: String(maxCount) })
-      : new URLSearchParams({ labelIds: label, maxResults: String(maxCount) });
+    const params = new URLSearchParams({ maxResults: String(maxCount) });
+    if (search) params.set('q', search);
+    else if (label) params.set('labelIds', label);
     // Offsets belong to query keys. Polling, offline sync and unified view
     // can request the same pages concurrently or out of order. Resolve the
     // offset from IDs only; never reuse another request's mutable cursor.
@@ -413,7 +414,7 @@ export class GmailMailProvider implements MailProvider {
     for (let i = 0; i < res.threads.length; i += CONCURRENCY) {
       const batch = res.threads.slice(i, i + CONCURRENCY);
       const batchResults = await Promise.all(
-        batch.map(t => this.fetchThreadSummary(token, t.id, t.snippet ?? '', label))
+        batch.map(t => this.fetchThreadSummary(token, t.id, t.snippet ?? '', label ?? undefined))
       );
       results.push(...batchResults);
     }

@@ -412,14 +412,17 @@ export function useMailPageLogic() {
   }, [folderUnreadCounts, isAllMode, queryClient, selectedAccountId, selectedFolder, unifiedFolderAccounts, threadOffset]);
 
   const sidebarDynamicFolders = useMemo(() => {
-    if (isAllMode) return allModeDynamicFolders;
+    // Gmail archives by removing INBOX; there is no Archive label to list.
+    const gmailArchives = allAccountInfo.filter(a => a.provider?.providerType === 'gmail' && (isAllMode || a.id === selectedAccountId))
+      .map(a => ({ folder_id: 'archive', display_name: 'Archive', unread_count: 0, total_count: 0, accountId: a.id, accountLabel: a.label }));
+    if (isAllMode) return [...allModeDynamicFolders, ...gmailArchives];
     const info = allAccountInfo.find(a => a.id === selectedAccountId);
-    return (folderQuery.data ?? [])
+    return [...gmailArchives, ...(folderQuery.data ?? [])
       .filter(f => {
         const normalized = DISPLAY_TO_STATIC[f.display_name.toLowerCase()] ?? f.folder_id;
         return !['inbox', 'sentitems', 'deleteditems', 'drafts', 'scheduled', 'snoozed', 'spam'].includes(normalized);
       })
-      .map(f => ({ ...f, accountId: selectedAccountId, accountColor: info?.color, accountLabel: info?.label }));
+      .map(f => ({ ...f, accountId: selectedAccountId, accountColor: info?.color, accountLabel: info?.label }))];
   }, [isAllMode, allModeDynamicFolders, folderQuery.data, selectedAccountId, allAccountInfo]);
 
   const [error, setError] = useState<string | null>(null);
@@ -872,8 +875,8 @@ export function useMailPageLogic() {
     }
   }, [actionThreads, selectedThread, openThread]);
 
-  const moveToTrash = useCallback((id: string) => {
-    const thread = actionThreads.find(t => t.conversation_id === id) ?? (selectedThread?.conversation_id === id ? selectedThread : null);
+  const moveToTrash = useCallback((id: string, row?: MailThread) => {
+    const thread = row ?? actionThreads.find(t => t.conversation_id === id) ?? (selectedThread?.conversation_id === id ? selectedThread : null);
     if (!thread) return;
     if (thread.conversation_id.startsWith('__optimistic_thread__')) {
       actionToast?.onCancel?.();
@@ -884,7 +887,7 @@ export function useMailPageLogic() {
       flushPendingAction();
       const accountId = thread.accountId ?? selectedAccountId;
       const isInTrash = selectedFolder === 'deleteditems';
-      selectNextThread(thread.conversation_id);
+      if (selectedThread?.accountId === thread.accountId) selectNextThread(thread.conversation_id);
       const threadRollback = optimisticallyRemoveThread(thread.conversation_id, accountId);
 
       let folderRollback: (() => void) | null = null;
@@ -961,7 +964,7 @@ export function useMailPageLogic() {
   }, [mutations, resolveProvider, selectedAccountId, selectedFolder]);
 
   const handleDeleteThread = useCallback((thread: MailThread) => {
-    moveToTrash(thread.conversation_id);
+    moveToTrash(thread.conversation_id, thread);
   }, [moveToTrash]);
 
   const handleDeleteMessage = useCallback(async (message: MailMessage) => {
@@ -1071,15 +1074,15 @@ export function useMailPageLogic() {
     };
   }, [selectedThread, selectedAccountId, selectedFolder, actionThreads, optimisticallyReduceCount]);
 
-  const handleSnooze = useCallback(async (snoozeUntil: string) => {
-    if (!selectedThread) return;
-    const p = resolveProvider(selectedThread.accountId);
+  const handleSnooze = useCallback(async (snoozeUntil: string, thread = selectedThread) => {
+    if (!thread) return;
+    const p = resolveProvider(thread.accountId);
     if (p) {
       flushPendingAction();
-      const accountId = selectedThread.accountId ?? selectedAccountId;
-      const conversationId = selectedThread.conversation_id;
+      const accountId = thread.accountId ?? selectedAccountId;
+      const conversationId = thread.conversation_id;
       persistSnooze(conversationId, snoozeUntil);
-      selectNextThread(conversationId);
+      if (selectedThread?.accountId === thread.accountId) selectNextThread(conversationId);
       const removeOptimistic = optimisticallyRemoveThread(conversationId, accountId);
       const rollback = () => {
         removeOptimistic();
@@ -1119,14 +1122,14 @@ export function useMailPageLogic() {
     }
   }, [selectedThread, resolveProvider, selectedAccountId, mutations, clearSnooze]);
 
-  const handleMove = useCallback(async (targetFolderId: string) => {
-    if (!selectedThread) return;
-    const p = resolveProvider(selectedThread.accountId);
+  const handleMove = useCallback(async (targetFolderId: string, thread = selectedThread) => {
+    if (!thread) return;
+    const p = resolveProvider(thread.accountId);
     if (p) {
       flushPendingAction();
-      const accountId = selectedThread.accountId ?? selectedAccountId;
-      const conversationId = selectedThread.conversation_id;
-      selectNextThread(conversationId);
+      const accountId = thread.accountId ?? selectedAccountId;
+      const conversationId = thread.conversation_id;
+      if (selectedThread?.accountId === thread.accountId) selectNextThread(conversationId);
       const rollback = optimisticallyRemoveThread(conversationId, accountId);
 
       const execute = () => {

@@ -8,12 +8,14 @@ import { EmailHtmlBody } from './EmailHtmlBody';
 import { AttachmentList } from './AttachmentList';
 import { ICSInvitationCard } from './ICSInvitationCard';
 import { useTranslation } from 'react-i18next';
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, ReplyAll } from 'lucide-react';
 import { platform } from '../../../shared/platform';
 import { useNotificationOpening } from '../../../shared/platform/notificationOpening';
 
 export interface MessageBlockProps {
   readonly message: MailMessage;
+  readonly quickReply?: boolean;
+  readonly names?: ReadonlyMap<string, string>;
   readonly conversationId: string;
   readonly defaultExpanded?: boolean;
   readonly scrollIntoViewOnMount?: boolean;
@@ -66,7 +68,7 @@ export function MessageBlock({
   onReply, onReplyAll, onForward, onNewToRecipients, onTrash, onToggleRead, onMarkRead,
   onPreviewAttachment, onDownloadAttachment, onGetAttachmentData, loadingAttachmentId,
   isInScheduledFolder = false, onScheduledSendCanceled,
-  onBodyReady,
+  onBodyReady, quickReply, names,
 }: MessageBlockProps) {
   const { t } = useTranslation();
   const notificationOpening = useNotificationOpening();
@@ -244,12 +246,14 @@ export function MessageBlock({
 
 
   return (
+    <>
     <div ref={blockRef} className={`mail-message-block${isExpanded ? ' expanded' : ''}${message.is_read ? '' : ' unread'}${scrollIntoViewOnMount ? ' mail-message-block--initial-unread' : ''}`}>
       <MessageBlockHeader
         hasHiddenContent={hasHiddenContent}
         showHiddenContent={showHiddenContent}
         onToggleHiddenContent={() => setShowHiddenContent(value => !value)}
         message={message}
+        names={names}
         expanded={isExpanded}
         onToggleExpand={handleToggleExpand}
         onReply={() => void withContent(onReply)}
@@ -338,22 +342,15 @@ export function MessageBlock({
                   />
                 )}
               </div>
-              {message.body_loaded === false && contentQuery.data && (
-                <button
-                  type="button"
-                  className="mail-message-body-reload"
-                  disabled={contentQuery.isFetching}
-                  onClick={() => void contentQuery.refetch()}
-                >
-                  {contentQuery.isFetching
-                    ? t('mail.messageContentReloading', 'Rechargement…')
-                    : t('mail.messageContentReload', 'Recharger le contenu')}
-                </button>
-              )}
             </>
           )}
         </div>
       )}
     </div>
+    {quickReply && <button type="button" className="mail-reader-reply" disabled={bodyLoading}
+      onClick={() => void withContent(onReplyAll)}>
+      <ReplyAll size={16} />{t('mail.reader.quickReply')}
+    </button>}
+    </>
   );
 }

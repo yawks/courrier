@@ -632,8 +632,14 @@
   }
   .mail-mobile-account.active { background: var(--bg-hover); color: var(--text); font-weight: 700; }
   .mail-mobile-account__dot { width: 12px; height: 12px; flex: 0 0 12px; border-radius: 50%; }
+  .mail-mobile-account.active .mail-mobile-account__dot {
+    box-shadow: 0 0 0 2px var(--bg-sidebar), 0 0 0 4px var(--primary);
+  }
   .mail-mobile-account__email { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mail-mobile-account__badge { margin-left: auto; font-size: 12px; }
+  .mail-mobile-account__badge {
+    margin-left: auto; padding: 2px 6px; border-radius: 10px;
+    background: var(--primary); color: var(--bg); font-size: calc(11px * var(--font-scale, 1));
+  }
   .mail-compose-btn { min-height: 48px; }
   .mail-folder-btn, .mail-folder-row { min-height: 44px; }
   .mail-resize-handle { display: none; }
@@ -776,7 +782,6 @@
     text-overflow: ellipsis;
   }
   .mail-message-block.expanded .mail-message-block__preview { display: inline; }
-  .mail-message-block.expanded .mail-message-block__preview + .mail-message-block__preview { display: none; }
   .mail-message-block.expanded .btn-icon--labeled {
     width: 34px;
     min-width: 34px;

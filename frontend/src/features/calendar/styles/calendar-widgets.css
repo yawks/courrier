@@ -1271,7 +1271,9 @@
 .mail-mobile-selection-toolbar, .mail-mobile-selection-header { display: none; }
 
 @media (max-width: 700px), (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
-  .mail-mobile-selection-toolbar { display: block; }
+  /* Its child toolbar is fixed at the bottom. The wrapper must not take a
+     full-width flex column away from the tappable conversation list. */
+  .mail-mobile-selection-toolbar { display: contents; }
   .mail-mobile-selection-toolbar.mail-thread-detail { min-height: 0; padding: 0; }
   .mail-thread-list:has(.mail-mobile-selection-header) { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .mail-mobile-selection-header {

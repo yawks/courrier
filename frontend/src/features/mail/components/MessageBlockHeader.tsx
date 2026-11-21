@@ -15,8 +15,8 @@ import {
 } from 'lucide-react';
 import { MouseEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useTheme } from '../../../shared/store/ThemeStore';
-import { decodeHtmlEntities, formatDate, formatFullDate, formatMailPreview, formatSize, senderColor } from '../utils';
+import { decodeHtmlEntities, formatDate, formatFullDate, formatMailPreview, formatSize } from '../utils';
+import { readerName } from '../utils/threadPresentation';
 import { MailMessage, MailRecipient } from '../types';
 import { ContactAvatar } from './ContactAvatar';
 import type { MailProvider } from '../providers/MailProvider';
@@ -25,6 +25,7 @@ import { OriginalMessageModal } from './OriginalMessageModal';
 // ── Props ──────────────────────────────────────────────────────────────────────
 
 interface MessageBlockHeaderProps {
+  readonly names?: ReadonlyMap<string, string>;
   readonly hasHiddenContent?: boolean;
   readonly showHiddenContent?: boolean;
   readonly onToggleHiddenContent?: () => void;
@@ -143,13 +144,11 @@ export function MessageBlockHeader({
   onTrash,
   onToggleRead,
   onComposeToContact,
-  provider,
+  provider, names,
   hasHiddenContent, showHiddenContent, onToggleHiddenContent,
 }: MessageBlockHeaderProps) {
   const { rules } = useMailContentRules();
   const { t } = useTranslation();
-  const { resolved } = useTheme();
-  const isDark = resolved === 'dark';
 
   const [showHeaders, setShowHeaders] = useState(false);
   const [showActions, setShowActions] = useState(false);
@@ -160,7 +159,8 @@ export function MessageBlockHeader({
 
   const sender    = message.from_name ?? message.from_email ?? '?';
   const fromLabel = decodeHtmlEntities(message.from_name ?? message.from_email ?? t('mail.unknown', 'Unknown'));
-  const toLabel   = message.to_recipients.map(r => r.name ?? r.email).join(', ');
+  const recipientSummary = (recipients: MailRecipient[], max: number) =>
+    recipients.slice(0, max).map(p => readerName(p, names)).join(', ') + (recipients.length > max ? ` +${recipients.length - max}` : '');
   const isMulti   = message.to_recipients.length > 1 || message.cc_recipients.length > 0;
 
   // Each action button stops propagation so the parent header's onClick
@@ -184,7 +184,6 @@ export function MessageBlockHeader({
         />
         <span
           className="mail-message-block__from--compact"
-          style={{ color: senderColor(sender, isDark) }}
         >
           {fromLabel}
         </span>
@@ -217,7 +216,7 @@ export function MessageBlockHeader({
 
           {/* Row 1 — sender name (coloured) + date */}
           <div className="mail-message-block__row1">
-            <span className="mail-message-block__from" style={{ color: senderColor(sender, isDark) }}>
+            <span className="mail-message-block__from">
               {fromLabel}
             </span>
             <span className="mail-message-block__message-meta">
@@ -238,14 +237,12 @@ export function MessageBlockHeader({
               <div className="mail-message-block__recipients-preview">
                 <span className="mail-message-block__preview">
                   <span className="mail-message-block__preview-label">{t('mail.to', 'To')}</span>
-                  {' '}{toLabel}
+                  {' '}{recipientSummary(message.to_recipients, 3)}
+                  {message.cc_recipients.length > 0 && <>
+                    {' · '}<span className="mail-message-block__preview-label">{t('mail.cc')}</span>
+                    {' '}{recipientSummary(message.cc_recipients, 2)}
+                  </>}
                 </span>
-                {message.cc_recipients.length > 0 && (
-                  <span className="mail-message-block__preview">
-                    <span className="mail-message-block__preview-label">Cc</span>
-                    {' '}{message.cc_recipients.map(r => r.name ?? r.email).join(', ')}
-                  </span>
-                )}
               </div>
             ) : (
               <span className="mail-message-block__preview">{message.subject}</span>

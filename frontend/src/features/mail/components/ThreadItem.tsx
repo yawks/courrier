@@ -3,13 +3,13 @@ import { useMailContentRules } from '../../../shared/store/MailContentRulesStore
 import { Archive, BellOff, CalendarClock, Check, Clock, Mail as MailIcon, MailOpen, Paperclip, Trash2 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { decodeHtmlEntities, formatDate, formatMailPreview, mailPreviewNeedsBody, formatSnoozeDate, senderColor } from '../utils';
+import { decodeHtmlEntities, formatDate, formatMailPreview, mailPreviewNeedsBody, formatSnoozeDate } from '../utils';
+import { listSubject } from '../utils/threadPresentation';
 
 import { MailRecipient, MailThread } from '../types';
 import type { MailProvider } from '../providers/MailProvider';
 import { ContactAvatar } from './ContactAvatar';
 import { createPortal } from 'react-dom';
-import { useTheme } from '../../../shared/store/ThemeStore';
 import { useTranslation } from 'react-i18next';
 import { useNotificationOpening } from '../../../shared/platform/notificationOpening';
 
@@ -122,13 +122,16 @@ export interface ThreadItemProps {
   readonly thread: MailThread;
   readonly isSelected: boolean;
   readonly isChecked: boolean;
+  readonly selectionActive?: boolean;
+  readonly onLongPress?: () => void;
   readonly snoozeUntil?: string;
   readonly isInSnoozedFolder: boolean;
   readonly isSentFolder?: boolean;
   readonly isInScheduledFolder?: boolean;
   readonly isInDraftsFolder?: boolean;
   readonly hasDraft?: boolean;
-  readonly sourceColor?: string;
+  readonly onArchive?: (thread: MailThread) => void;
+  readonly onSnooze?: (thread: MailThread) => void;
   readonly provider?: MailProvider | null;
   readonly animateArrival?: boolean;
   readonly onSelect: (t: MailThread) => void;
@@ -137,16 +140,16 @@ export interface ThreadItemProps {
   readonly onToggleCheck: (t: MailThread, shiftKey: boolean) => void;
 }
 
-export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSnoozedFolder, isSentFolder = false, isInScheduledFolder = false, isInDraftsFolder = false, hasDraft, sourceColor, provider, animateArrival = false, onSelect, onToggleRead, onDelete, onToggleCheck }: ThreadItemProps) {
+export function ThreadItem({ thread, isSelected, isChecked, selectionActive, onLongPress, snoozeUntil, isInSnoozedFolder, isSentFolder = false, isInScheduledFolder = false, isInDraftsFolder = false, hasDraft, onArchive, onSnooze, provider, animateArrival = false, onSelect, onToggleRead, onDelete, onToggleCheck }: ThreadItemProps) {
   const { t } = useTranslation();
-  const { preference } = useTheme();
   const notificationOpening = useNotificationOpening();
-  const isDark = preference === 'dark';
+  const subject = listSubject(decodeHtmlEntities(thread.topic), thread.from_name, thread.from_email);
   const [tooltip, setTooltip] = useState<{ text: string; x: number; y: number } | null>(null);
   const [isHovered, setIsHovered] = useState(false);
   const itemRef = useRef<HTMLDivElement>(null);
   const avatarLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const avatarLongPressHandledRef = useRef(false);
+  const touchOrigin = useRef<{ x: number; y: number } | null>(null);
+  const touchInput = useRef(false);
   const { rules } = useMailContentRules();
   const [snippetNearViewport, setSnippetNearViewport] = useState(false);
 
@@ -253,25 +256,27 @@ export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSno
       ref={itemRef}
       className={`mail-thread-item ${isSelected ? "selected" : ""} ${isUnread ? "unread" : ""} ${isChecked ? "checked" : ""} ${animateArrival ? "mail-thread-item--arriving" : ""}`}
       onClick={() => {
-        if (avatarLongPressHandledRef.current) {
-          avatarLongPressHandledRef.current = false;
-          return;
-        }
-        onSelect(thread);
+        if (selectionActive && (touchInput.current || isMobile())) onToggleCheck(thread, false);
+        else onSelect(thread);
       }}
       onPointerDown={e => {
-        if (!isMobile() || e.pointerType === "mouse") return;
-        avatarLongPressHandledRef.current = false;
         clearAvatarLongPress();
+        touchInput.current = e.pointerType === 'touch' || e.pointerType === 'pen';
+        if (!touchInput.current || !e.isPrimary || (e.target as Element).closest('button')) return;
+        touchOrigin.current = { x: e.clientX, y: e.clientY };
         avatarLongPressTimerRef.current = setTimeout(() => {
-          avatarLongPressHandledRef.current = true;
+          onLongPress?.();
           onToggleCheck(thread, false);
         }, 450);
+      }}
+      onPointerMove={e => {
+        const start = touchOrigin.current;
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) clearAvatarLongPress();
       }}
       onPointerUp={clearAvatarLongPress}
       onPointerCancel={clearAvatarLongPress}
       onContextMenu={e => {
-        if (isMobile()) e.preventDefault();
+        if (touchInput.current || isMobile()) e.preventDefault();
       }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => { setIsHovered(false); setTooltip(null); }}
@@ -279,12 +284,8 @@ export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSno
       <div
         className={`mail-thread-item__avatar ${(isHovered || isChecked) ? 'mail-thread-item__avatar--checkbox' : ''}`}
         onClick={e => {
-          if (isMobile()) {
+          if (touchInput.current || isMobile()) {
             e.stopPropagation();
-            if (avatarLongPressHandledRef.current) {
-              avatarLongPressHandledRef.current = false;
-              return;
-            }
             onToggleCheck(thread, false);
             return;
           }
@@ -304,7 +305,6 @@ export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSno
               <>
                 <span
                   className="mail-thread-item__recipients"
-                  style={{ color: thread.accountColor ?? sourceColor }}
                   title={[...toRecipients, ...ccRecipients].map(r => r.name ? `${r.name} <${r.email}>` : r.email).join(', ')}
                 >
                   {recipientsLabel}
@@ -315,8 +315,8 @@ export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSno
               </>
             ) : (
               <>
-                <span style={{ color: senderColor(thread.from_name || '', isDark) }}>
-                  {decodeHtmlEntities(thread.from_name ?? '')}
+                <span className="mail-thread-item__recipients">
+                  {decodeHtmlEntities(thread.from_name || thread.from_email || '')}
                 </span>
                 {thread.message_count > 1 && (
                   <span className="mail-thread-item__count">{thread.message_count}</span>
@@ -325,6 +325,7 @@ export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSno
             )}
           </div>
           <div className="mail-thread-item__top-right">
+            {thread.accountLabel && <span className="mail-thread-item__account-dot" role="img" aria-label={thread.accountLabel} title={thread.accountLabel} style={{ backgroundColor: thread.accountColor }} />}
             {thread.has_attachments && <Paperclip size={12} className="mail-thread-item__clip" />}
             {isSnoozed && (
               <span className="mail-thread-item__snooze-badge" title={snoozeUntil ? `${t('mail.snoozedUntil', "Mis en attente jusqu'au")} ${new Date(snoozeUntil).toLocaleString()}` : t('mail.snoozed', 'Mis en attente')}>
@@ -343,7 +344,11 @@ export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSno
           </div>
         </div>
 
-        <div className="mail-thread-item__subject">{decodeHtmlEntities(thread.topic) || t('mail.noSubject', "(Pas d'objet)")}</div>
+        <div className="mail-thread-item__subject">
+          <span className="mail-thread-item__subject-text">{subject.text || t('mail.noSubject')}</span>
+          {subject.external && <span className="mail-thread-item__type">{t('mail.threadType.external')}</span>}
+          {subject.jira && <span className="mail-thread-item__type">{t('mail.threadType.jira')}</span>}
+        </div>
         <div className="mail-thread-item__snippet">
           {hasDraft && (
             <span className="mail-thread-item__draft-badge">{t('mail.draftBadge', 'Brouillon')}</span>
@@ -364,21 +369,9 @@ export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSno
         )}
       </div>
 
-      {thread.accountLabel && (
-        <span
-          className="mail-thread-item__account-tag"
-          style={thread.accountColor ? {
-            color: thread.accountColor,
-            borderLeftColor: thread.accountColor,
-            ['--tag-color' as string]: thread.accountColor,
-          } : undefined}
-        >
-          {thread.accountLabel}
-        </span>
-      )}
-
       <div className="mail-thread-item__actions">
         <button
+          aria-label={t(isUnread ? 'mail.markAsRead' : 'mail.markAsUnread')}
           className="mail-thread-item__action-btn"
           onClick={e => { e.stopPropagation(); onToggleRead(thread); }}
           onMouseEnter={e => showTooltip(e, isUnread ? t('mail.markAsRead', 'Marquer comme lu') : t('mail.markAsUnread', 'Marquer comme non lu'))}
@@ -386,15 +379,22 @@ export function ThreadItem({ thread, isSelected, isChecked, snoozeUntil, isInSno
         >
           {isUnread ? <MailOpen size={14} /> : <MailIcon size={14} />}
         </button>
-        <button
+        {onArchive && <button
           className="mail-thread-item__action-btn"
-          onClick={e => { e.stopPropagation(); }}
+          aria-label={t('mail.archiveThread')}
+          onClick={e => { e.stopPropagation(); onArchive(thread); }}
           onMouseEnter={e => showTooltip(e, t('mail.archiveThread', 'Archiver'))}
           onMouseLeave={() => setTooltip(null)}
         >
           <Archive size={14} />
-        </button>
+        </button>}
+        {onSnooze && <button className="mail-thread-item__action-btn"
+          aria-label={t('mail.quickSnooze')} title={t('mail.quickSnooze')}
+          onClick={e => { e.stopPropagation(); onSnooze(thread); }}>
+          <Clock size={14} />
+        </button>}
         <button
+          aria-label={t('mail.deleteThread')}
           className="mail-thread-item__action-btn mail-thread-item__action-btn--danger"
           onClick={e => { e.stopPropagation(); onDelete(thread); }}
           onMouseEnter={e => showTooltip(e, t('mail.deleteThread', 'Supprimer'))}

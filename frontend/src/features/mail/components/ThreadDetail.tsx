@@ -14,13 +14,14 @@ import {
 } from 'lucide-react';
 import { ComposerRestoreData, MailAttachment, MailIdentity, MailMessage, MailThread } from '../types';
 import { MailComposer, MailComposerHandle } from './MailComposer';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CollapsedMessagesBar } from './CollapsedMessagesBar';
 import { ComposerAttachment } from '../providers/MailProvider';
 import { FolderPickerPopover } from './FolderPickerPopover';
 import { MessageBlock } from './MessageBlock';
-import { decodeHtmlEntities, formatSnoozeDate } from '../utils';
+import { avatarColor, decodeHtmlEntities, formatSnoozeDate, initials } from '../utils';
+import { archiveDestination, listSubject, readerName, readerPeople } from '../utils/threadPresentation';
 import { useTranslation } from 'react-i18next';
 
 export interface ThreadDetailProps {
@@ -172,14 +173,7 @@ export function ThreadDetail({
   const nextWeekDayName = FR_DAYS[nextWeek.getDay()];
 
   const isUnread = thread.unread_count > 0;
-  const archiveFolderId = moveFolders.find(folder => {
-    const id = folder.folder_id.toLowerCase();
-    const name = folder.display_name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-    return id === 'archive' || name === 'archive' || name === 'archives';
-  })?.folder_id;
+  const archiveFolderId = archiveDestination(moveFolders, mailProviderType);
   const handleArchive = () => {
     // Gmail represents Archive by removing the Inbox label. Other providers
     // expose a real Archive mailbox, whose provider-specific ID must be used.
@@ -188,6 +182,9 @@ export function ThreadDetail({
   };
   const isSnoozed = !snoozeBannerDismissed && (isInSnoozedFolder || (!!snoozeUntil && new Date(snoozeUntil) > new Date()));
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+  const subject = listSubject(decodeHtmlEntities(thread.topic), thread.from_name, thread.from_email);
+  const { people, names } = useMemo(() => readerPeople(messages, contacts, thread.unique_senders), [messages, contacts, thread.unique_senders]);
+  const quickReply = !replyingTo && !composerRestoreData && !isInScheduledFolder;
   const initiallyExpandedId = initialMessageRef.current.messageId;
   const initialUnreadId = initialMessageRef.current.unreadMessageId;
 
@@ -208,7 +205,6 @@ export function ThreadDetail({
           title={t('mail.delete', 'Delete')}
         >
           <Trash2 size={15} />
-          <span>{t('mail.delete', 'Delete')}</span>
         </button>
 
         {/* Spam / Not spam */}
@@ -220,7 +216,6 @@ export function ThreadDetail({
             title={t('mail.notSpam', 'Not spam')}
           >
             <ShieldAlert size={15} />
-            <span>{t('mail.notSpam', 'Not spam')}</span>
           </button>
         ) : (
           <button
@@ -229,7 +224,6 @@ export function ThreadDetail({
             title={t('mail.reportSpam', 'Report spam')}
           >
             <ShieldAlert size={15} />
-            <span>{t('mail.reportSpam', 'Report spam')}</span>
           </button>
         )}
         </div>
@@ -245,7 +239,6 @@ export function ThreadDetail({
             title={t('mail.snooze', 'Snooze')}
           >
             <Clock size={15} />
-            <span>{t('mail.snooze', 'Snooze')}</span>
           </button>
           {snoozeOpen && (
             <>
@@ -315,7 +308,6 @@ export function ThreadDetail({
             title={t('mail.move', 'Move to folder')}
           >
             <FolderInput size={15} />
-            <span>{t('mail.move', 'Move')}</span>
           </button>
           {moveOpen && (
             <>
@@ -340,7 +332,6 @@ export function ThreadDetail({
             title={t('mail.more', 'More')}
           >
             <MoreHorizontal size={15} />
-            <span>{t('mail.more', 'More')}</span>
           </button>
           {moreOpen && (
             <>
@@ -371,7 +362,19 @@ export function ThreadDetail({
           <ChevronLeft size={30} />
         </button>
         <div className="mail-thread-detail__header-content">
-          <h2 className="mail-thread-detail__subject">{decodeHtmlEntities(thread.topic) || t('mail.noSubject', "(Pas d'objet)")}</h2>
+          <h2 className="mail-thread-detail__subject">{subject.text || t('mail.noSubject')}
+            {subject.external && <span className="mail-reader-type">{t('mail.threadType.external')}</span>}
+            {subject.jira && <span className="mail-reader-type">{t('mail.threadType.jira')}</span>}
+          </h2>
+          {people.length > 0 && <div className="mail-reader-people">
+            <span className="mail-reader-avatars" aria-hidden="true">{people.slice(0, 5).map(p => {
+              const name = readerName(p, names);
+              return <span key={p.email || p.name} title={name} style={{ background: avatarColor(name) }}>{initials(name)}</span>;
+            })}</span>
+            <span>{people.slice(0, 3).map(p => readerName(p, names).split(/\s+/)[0]).join(', ')}
+              {people.length > 3 && ` +${people.length - 3}`} · {t('mail.reader.messages', { count: Math.max(thread.message_count || 0, messages.length) })}
+            </span>
+          </div>}
           {sourceLabel && (
             <span
               className="mail-thread-detail__source"
@@ -408,11 +411,13 @@ export function ThreadDetail({
           <>
             <CollapsedMessagesBar
               messages={messages.slice(0, messages.length - 1)}
+              names={names}
               onExpand={() => setMiddleExpandedConversationId(thread.conversation_id)}
             />
             <MessageBlock
               key={`${thread.accountId}:${thread.conversation_id}:${messages[messages.length - 1].item_id}`}
               message={messages[messages.length - 1]}
+              names={names} quickReply={quickReply}
               conversationId={thread.conversation_id}
               defaultExpanded={messages[messages.length - 1].item_id === initiallyExpandedId}
               scrollIntoViewOnMount={messages[messages.length - 1].item_id === initialUnreadId}
@@ -439,6 +444,7 @@ export function ThreadDetail({
           <MessageBlock
             key={`${thread.accountId}:${thread.conversation_id}:${msg.item_id}`}
             message={msg}
+            names={names} quickReply={quickReply && msg.item_id === lastMsg?.item_id}
             conversationId={thread.conversation_id}
             defaultExpanded={msg.item_id === initiallyExpandedId}
             scrollIntoViewOnMount={msg.item_id === initialUnreadId}

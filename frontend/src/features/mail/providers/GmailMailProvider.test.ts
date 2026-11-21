@@ -43,6 +43,15 @@ it('resolves a later page independently when reopening a cached folder', async (
   expect(vi.mocked(gmailRequest).mock.calls.at(-2)?.[1]).toContain('pageToken=second-page');
 });
 
+it('opens Archive using the Gmail archive search instead of a nonexistent label', async () => {
+  vi.mocked(gmailRequest).mockResolvedValueOnce(Response.json({ threads: [] }));
+  const provider = new GmailMailProvider('account', async () => 'token');
+  await provider.listThreads('archive');
+  const path = vi.mocked(gmailRequest).mock.calls.at(-1)?.[1];
+  expect(path).toContain('q=in%3Aarchive');
+  expect(path).not.toContain('labelIds=');
+});
+
 describe('Gmail attachment base64 normalization', () => {
   it('normalizes URL-safe unpadded base64 for Web Blob consumers', () => {
     const raw = 'SGVsbG8tXw';

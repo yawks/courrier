@@ -124,7 +124,7 @@ export function EmailHtmlBody({ html, bodyText, onReady, expandFirstQuote = fals
   /* Applying the involutive filter a second time keeps media colours unchanged.
      !important prevents styles embedded by the sender from overriding it. */
   .ew .ew-emoji { display: inline-block; }
-  .ew img, .ew video, .ew canvas, .ew iframe, .ew svg, .ew .qt-toggle, .ew .ew-emoji {
+  .ew img, .ew video, .ew canvas, .ew iframe, .ew svg, .ew .ew-emoji {
     filter: url(#dm) !important;
   }
   .ew .ew-bg-media-host { isolation: isolate; }
@@ -194,7 +194,8 @@ export function EmailHtmlBody({ html, bodyText, onReady, expandFirstQuote = fals
     // and may otherwise leave a partially folded, invisible message behind.
     const originalHtml = root.innerHTML;
     try {
-      measureMailBody(instance, 'fold-quotes', () => processEmailQuotes(root, { label: prevMsgLabel, quoteMarker, attributionTemplate, expandFirstQuote }));
+      measureMailBody(instance, 'fold-quotes', () => processEmailQuotes(root, { label: prevMsgLabel,
+        showLabel: t('mail.reader.showQuote'), hideLabel: t('mail.reader.hideQuote'), quoteMarker, attributionTemplate, expandFirstQuote }));
     } catch (error) {
       root.innerHTML = originalHtml;
       console.error('[EmailHtmlBody] Quote processing failed; displaying original message', error);
@@ -328,15 +329,14 @@ export function EmailHtmlBody({ html, bodyText, onReady, expandFirstQuote = fals
   }
   .qt { margin-top: 12px; border-radius: 4px; overflow: hidden; }
   .qt-toggle {
-    display: flex; align-items: center; justify-content: center;
-    width: 42px; height: 24px; margin: 4px 8px;
-    background: rgba(127,127,127,.12); border: 1px solid currentColor;
+    display: inline-flex; align-items: center; width: fit-content; max-width: 100%;
+    padding: 4px 9px; margin: 3px; font-size: ${12 * fontScale}px;
+    background: rgba(127,127,127,.12); border: 0; color: inherit;
     border-radius: 7px; cursor: pointer;
     font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif;
   }
   .qt-toggle:hover { background: rgba(127,127,127,.22); }
   .qt-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-  .qt-dots { font-size: ${12 * fontScale}px; font-weight: 700; letter-spacing: 2px; line-height: 1; }
   .qt-inner { padding: 2px 12px 10px; }
   .qt-inner > :first-child { margin-top: 0; }${darkModeStyle}
   .qt-attribution { margin: 4px 0 10px; font-size: ${12 * fontScale}px; color: #5f6368; }
