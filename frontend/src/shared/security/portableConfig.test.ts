@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { applyPortableConfig, isPortableConfigKey, pickPortableConfig, portableConfigSummary, portableValuesEqual } from './portableConfig';
 
 describe('portable Nextcloud configuration', () => {
+  it('restores per-source sidebar icons and clears a choice reset on another device', () => {
+    const key = 'courrier:mail-source-icons';
+    const local = { [key]: { personal: 'home', client: 'star' }, theme: 'dark' };
+    const uploaded = { png: 'data:image/png;base64,iVBORw0KGgo=' };
+    const remote = pickPortableConfig({ [key]: { client: 'work', team: uploaded }, theme: 'light' });
+    expect(applyPortableConfig(local, remote)).toEqual({ [key]: { client: 'work', team: uploaded }, theme: 'dark' });
+  });
   it('contains only sources and signatures', () => {
     expect(pickPortableConfig({
       'calendar-desktop-imap-accounts': [{ id: 'imap' }],

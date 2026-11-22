@@ -202,6 +202,7 @@ export default function ConfigPage() {
                     caps={account.enabledCapabilities ?? ['calendar', 'email']}
                     color={account.color}
                     onColorChange={(c) => updateGoogleColor(account.id, c)}
+                    accountId={account.id}
                     connectionError={connectionIssues.find(issue => issue.accountId === account.id)?.message}
                     onReconnect={connectionIssues.some(issue => issue.accountId === account.id) ? () => setShowNewCalModal(true) : undefined}
                   >
@@ -228,6 +229,7 @@ export default function ConfigPage() {
                     caps={account.enabledCapabilities ?? ['calendar', 'email']}
                     color={account.color}
                     onColorChange={(c) => updateExchangeColor(account.id, c)}
+                    accountId={account.id}
                     connectionError={connectionIssues.find(issue => issue.accountId === account.id)?.message}
                     onReconnect={connectionIssues.some(issue => issue.accountId === account.id) ? () => setShowNewCalModal(true) : undefined}
                   >
@@ -249,6 +251,7 @@ export default function ConfigPage() {
                     caps={['email']}
                     color={account.color}
                     onColorChange={(c) => updateImapColor(account.id, c)}
+                    accountId={account.id}
                     connectionError={connectionIssues.find(issue => issue.accountId === account.id)?.message}
                     onReconnect={connectionIssues.some(issue => issue.accountId === account.id) ? () => setEditModal({ type: 'imap', accountId: account.id }) : undefined}
                   >
@@ -269,6 +272,7 @@ export default function ConfigPage() {
                     caps={['email']}
                     color={account.color}
                     onColorChange={(c) => updateJmapColor(account.id, c)}
+                    accountId={account.id}
                     connectionError={connectionIssues.find(issue => issue.accountId === account.id)?.message}
                     onReconnect={connectionIssues.some(issue => issue.accountId === account.id) ? () => setEditModal({ type: 'jmap', accountId: account.id }) : undefined}
                   >

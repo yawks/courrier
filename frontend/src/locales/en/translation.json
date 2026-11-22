@@ -379,6 +379,8 @@
     "dateOrder": "Start must be before or equal to the due date."
   },
   "config": {
+    "sourceImage": { "upload": "Import image", "replace": "Replace image", "current": "Account image", "hint": "PNG, JPEG or WebP, up to 5 MB.", "invalid": "The image is unreadable, too large, or in an unsupported format.", "loading": "Preparing image…", "saved": "Icon saved." },
+    "mailSourceIcon": { "label": "Icon in the mail account sidebar", "initial": "Account initial", "work": "Work", "home": "Home", "team": "Team", "school": "School", "heart": "Heart", "star": "Star" },
     "jmapConfiguration": "JMAP configuration",
     "sessionUrl": "Session URL",
     "imapIncoming": "IMAP (incoming)",

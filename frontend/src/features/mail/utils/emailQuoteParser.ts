@@ -243,7 +243,7 @@ export function processEmailQuotes(ew: Element, opts: QuoteParserOptions): void 
 
   function makeToggle(depth: number, attribution?: string | null): { wrapper: HTMLElement; inner: HTMLElement } {
     const w = document.createElement('div');
-    w.className = 'qt';
+    w.className = `qt qt-level-${depth % 4 + 1}`;
     w.dataset.quoteDepth = String(depth + 1);
     const btn = document.createElement('button');
     btn.type = 'button';

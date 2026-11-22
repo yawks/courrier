@@ -4,6 +4,7 @@ import { CalendarDays, ChevronDown, Mail, Settings2, Star, TriangleAlert } from 
 import i18n from '../../i18n';
 import { CalendarConfig } from '../../shared/types';
 import { calendarApi } from '../../shared/api/calendarApi';
+import { MailSourceIconPicker } from './MailSourceIconPicker';
 
 // ── Connection test result ─────────────────────────────────────────────────────
 
@@ -134,8 +135,9 @@ export function CalendarItem({ cal, isDefault, onSetDefault }: {
 // ── Group section with hover edit icon ─────────────────────────────────────────
 
 export function GroupSection({
-  title, providerLabel, icon, onEdit, children, caps, color, onColorChange, connectionError, onReconnect,
+  title, providerLabel, icon, onEdit, children, caps, color, onColorChange, connectionError, onReconnect, accountId,
 }: {
+  accountId?: string;
   title: string;
   providerLabel: string;
   icon: React.ReactNode;
@@ -215,7 +217,10 @@ export function GroupSection({
           </button>
         </div>
       </div>
-      <div className="config-group-body">{children}</div>
+      <div className="config-group-body">
+        {accountId && caps?.includes('email') && <MailSourceIconPicker accountId={accountId} />}
+        {children}
+      </div>
     </div>
   );
 }

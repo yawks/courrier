@@ -14,6 +14,7 @@ export const PORTABLE_CONFIG_KEYS = [
   'courrier:signatures',
   'courrier:signaturePosition',
   'courrier:mail-content-rules',
+  'courrier:mail-source-icons',
 ] as const;
 
 const portableConfigKeySet = new Set<string>(PORTABLE_CONFIG_KEYS);

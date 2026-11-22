@@ -241,6 +241,19 @@
 .config-group-body {
   padding: 0 16px 10px 188px;
 }
+.config-source-icons { min-width: 0; margin: 0 0 8px; padding: 0; border: 0; }
+.config-source-icons legend { padding: 0; font-size: calc(12px * var(--font-scale, 1)); color: var(--text-muted); }
+.config-source-icons > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.config-source-icons label {
+  position: relative; display: grid; place-items: center; min-width: 44px; min-height: 44px;
+  color: var(--text-muted); background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+}
+.config-source-icons input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.config-source-icons label:has(:checked) { border-color: var(--primary); color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--bg)); }
+.config-source-icons label:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 1px; }
+.config-source-icon-preview { display: grid; place-items: center; width: 44px; border: 1px solid var(--primary); border-radius: 8px; }
+.config-source-image-note { margin: 4px 0 0; font-size: calc(12px * var(--font-scale, 1)); color: var(--text-muted); }
+.config-source-image-note[role="alert"] { color: var(--danger); }
 
 .cal-item {
   display: flex;

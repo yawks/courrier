@@ -379,6 +379,8 @@
     "dateOrder": "Le début doit précéder ou être égal à l’échéance."
   },
   "config": {
+    "sourceImage": { "upload": "Importer une image", "replace": "Remplacer l’image", "current": "Image du compte", "hint": "PNG, JPEG ou WebP, jusqu’à 5 Mo.", "invalid": "Image illisible, trop volumineuse ou de format non pris en charge.", "loading": "Préparation de l’image…", "saved": "Icône enregistrée." },
+    "mailSourceIcon": { "label": "Icône dans la barre des comptes mail", "initial": "Initiale du compte", "work": "Travail", "home": "Maison", "team": "Équipe", "school": "Études", "heart": "Cœur", "star": "Étoile" },
     "jmapConfiguration": "Configuration JMAP",
     "sessionUrl": "URL de session",
     "imapIncoming": "IMAP (réception)",

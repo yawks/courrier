@@ -124,7 +124,8 @@ export function EmailHtmlBody({ html, bodyText, onReady, expandFirstQuote = fals
   /* Applying the involutive filter a second time keeps media colours unchanged.
      !important prevents styles embedded by the sender from overriding it. */
   .ew .ew-emoji { display: inline-block; }
-  .ew img, .ew video, .ew canvas, .ew iframe, .ew svg, .ew .ew-emoji {
+  .ew img, .ew video, .ew canvas, .ew iframe, .ew svg, .ew .ew-emoji,
+  .ew .qt-inner::before, .ew .qt-toggle::before {
     filter: url(#dm) !important;
   }
   .ew .ew-bg-media-host { isolation: isolate; }
@@ -328,16 +329,25 @@ export function EmailHtmlBody({ html, bodyText, onReady, expandFirstQuote = fals
     margin: 8px 0; padding-left: 12px; color: #70757a;
   }
   .qt { margin-top: 12px; border-radius: 4px; overflow: hidden; }
+  .qt-level-1 { --quote-accent: hsl(210 70% 55%); }
+  .qt-level-2 { --quote-accent: hsl(145 55% 45%); }
+  .qt-level-3 { --quote-accent: hsl(35 80% 50%); }
+  .qt-level-4 { --quote-accent: hsl(300 45% 55%); }
   .qt-toggle {
-    display: inline-flex; align-items: center; width: fit-content; max-width: 100%;
+    display: inline-flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%;
     padding: 4px 9px; margin: 3px; font-size: ${12 * fontScale}px;
     background: rgba(127,127,127,.12); border: 0; color: inherit;
     border-radius: 7px; cursor: pointer;
     font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif;
   }
   .qt-toggle:hover { background: rgba(127,127,127,.22); }
+  .qt-toggle::before { content: ''; width: 3px; height: 1em; background: var(--quote-accent); border-radius: 2px; }
   .qt-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-  .qt-inner { padding: 2px 12px 10px; }
+  .qt-inner { position: relative; isolation: isolate; padding: 2px 12px 10px; }
+  .qt-inner::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    border-inline-start: 3px solid var(--quote-accent); background: color-mix(in srgb, var(--quote-accent) 6%, transparent);
+  }
   .qt-inner > :first-child { margin-top: 0; }${darkModeStyle}
   .qt-attribution { margin: 4px 0 10px; font-size: ${12 * fontScale}px; color: #5f6368; }
 </style>

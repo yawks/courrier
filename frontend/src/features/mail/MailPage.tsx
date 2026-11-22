@@ -23,6 +23,7 @@ import type { NativeNotificationThread } from '../../shared/platform/types';
 import { NewMessageComposer, NewMessageComposerHandle } from "./components/NewMessageComposer";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { archiveDestination } from './utils/threadPresentation';
+import { MailSourceIcon, SOURCE_ICONS_KEY, type SourceIcons } from './components/MailSourceIcon';
 
 import AppViewMenu from '../../shared/components/AppViewMenu';
 import { AttachmentPreviewModal } from "./components/AttachmentPreviewModal";
@@ -54,6 +55,7 @@ export default function MailApp() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const vault = useVault();
+  const sourceIcons = vault.read<SourceIcons>(SOURCE_ICONS_KEY, {});
   const sharedDraftKey = 'courrier:android-shared-mail-draft';
   const sharedDraftActiveRef = useRef(false);
   const checkedSharedDraftRef = useRef(false);
@@ -783,10 +785,13 @@ export default function MailApp() {
           <Menu size={20} />
         </button>
         <AppViewMenu current="mail" />
+        <button type="button" className="btn-icon mail-view-stats" onClick={() => setStatsOpen(true)}
+          title={t('mail.stats.title')} aria-label={t('mail.stats.title')}>
+          <ChartNoAxesCombined size={18} />
+        </button>
   </>;
   const search = <MailSearchBar activeQuery={searchQuery} onSearch={handleSearch} contacts={contacts} provider={provider} />;
-  const utilities = <>
-        {sidebarCollapsed && (
+  const composeShortcut = sidebarCollapsed && (
           <button
             className="btn-icon mail-header-desktop-action"
             onClick={startNewMessage}
@@ -795,13 +800,11 @@ export default function MailApp() {
           >
             <Pencil size={20} />
           </button>
-        )}
+        );
+  const accountUtilities = <>
         <button className="btn-icon app-mobile-header__sync" onClick={reloadThreads} disabled={threadsRefreshing}
           title={t('header.refresh', 'Refresh')}>
           <RefreshCw size={18} className={threadsRefreshing ? 'spin' : ''} />
-        </button>
-        <button className="btn-icon mail-header-desktop-action" onClick={() => setStatsOpen(true)} title={t('mail.stats.title', 'Statistiques mail')}>
-          <ChartNoAxesCombined size={20} />
         </button>
         <Link
           to="/config"
@@ -819,7 +822,8 @@ export default function MailApp() {
         <div className="header-spacer mail-header-push app-mobile-header__spacer" />
         {search}
         <div className="header-spacer mail-header-gap" />
-        {utilities}
+        {composeShortcut}
+        {accountUtilities}
         <div className="mail-mobile-more-menu app-mobile-header__more">
           <button
             type="button"
@@ -845,10 +849,6 @@ export default function MailApp() {
                     {threadFilter === 'unread' ? t('mail.filterAll') : t('mail.filterUnread')}
                   </button>
                 )}
-                <button type="button" className="mail-actions-menu__item" onClick={() => { setStatsOpen(true); setMobileMenuOpen(false); }}>
-                  <ChartNoAxesCombined size={16} aria-hidden="true" />
-                  {t('mail.stats.title')}
-                </button>
               </div>
             </>
           )}
@@ -879,6 +879,7 @@ export default function MailApp() {
       ) : (
         <div className="mail-body">
             <nav className="mail-account-tabs" aria-label={t('mail.accounts')}>
+              <div className="mail-account-tabs__accounts">
               {allMailAccounts.length > 1 && <button
                 type="button"
                 className={`mail-account-tab${isAllMode ? ' mail-account-tab--active' : ''}`}
@@ -913,7 +914,7 @@ export default function MailApp() {
                       aria-pressed={isSelected}
                       style={{ '--mail-account-color': acc.color ?? 'var(--primary)' } as CSSProperties}
                     >
-                      {label.charAt(0)}
+                      <MailSourceIcon value={sourceIcons[acc.id]} fallback={label.charAt(0)} />
                       {accInboxUnread > 0 && (
                         <span className="mail-account-tab__badge">
                           {accInboxUnread > 99 ? '99+' : accInboxUnread}
@@ -922,6 +923,8 @@ export default function MailApp() {
                     </button>
                 );
               })}
+              </div>
+              {inColumns && <div className="mail-account-tabs__utilities">{accountUtilities}</div>}
             </nav>
           {!sidebarCollapsed && (
             <>
@@ -956,7 +959,9 @@ export default function MailApp() {
                             setSidebarCollapsed(true);
                           }}
                         >
-                          <span className="mail-mobile-account__dot" style={{ background: account.color ?? 'var(--primary)' }} />
+                          {sourceIcons[account.id]
+                            ? <span className="mail-mobile-account__icon" style={{ color: account.color }}><MailSourceIcon value={sourceIcons[account.id]} /></span>
+                            : <span className="mail-mobile-account__dot" style={{ background: account.color ?? 'var(--primary)' }} />}
                           <span className="mail-mobile-account__email">{account.email}</span>
                           {unread > 0 && <span className="mail-mobile-account__badge">{Math.min(unread, 99)}</span>}
                         </button>
@@ -978,7 +983,6 @@ export default function MailApp() {
                     ? allMailAccounts.some(account => mailCapabilitiesByAccount.get(account.id)?.scheduledSend.supported)
                     : mailCapabilitiesByAccount.get(selectedAccountId)?.scheduledSend.supported === true}
                 />
-                {inColumns && <div className="mail-column-utilities">{utilities}</div>}
                 {contactBackfillStatus.state !== 'idle' && (
                   <div style={{ padding: '6px 12px', fontSize: 11, opacity: 0.65 }} title={contactBackfillStatus.error}>
                     {contactBackfillStatus.state === 'running' && t('mail.contactSync.running', {
@@ -1005,7 +1009,7 @@ export default function MailApp() {
 
           <div className="mail-thread-list-panel" style={{ width: threadListWidth, height: '100%', position: 'relative', zIndex: 1 }}>
             {inColumns && <>
-              {sidebarCollapsed && <div className="mail-column-nav">{viewControls}{utilities}</div>}
+              {sidebarCollapsed && <div className="mail-column-nav">{viewControls}{composeShortcut}</div>}
               <div className="mail-column-search">{search}</div>
             </>}
             <ThreadList
