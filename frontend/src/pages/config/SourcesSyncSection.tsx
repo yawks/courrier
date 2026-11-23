@@ -6,12 +6,13 @@ import { useTranslation } from 'react-i18next';
 import { ConfigSyncConflictError, type NextcloudConfigLocation } from '../../shared/api/configSyncApi';
 import { useVault } from '../../shared/security/VaultProvider';
 import { useLogoDevToken } from '../../shared/store/LogoDevTokenStore';
+import { ARCHIVE_SETTING } from '../../features/mail/utils/mailStatsArchive';
 
 export function SourcesSyncSection() {
   const { t } = useTranslation();
   const {
     backupToNextcloud, restoreFromNextcloud, configSyncSettings, configSyncStatus, configSyncInvitation, configSyncSummary,
-    disableConfigSync, resolveConfigSyncConflict,
+    disableConfigSync, resolveConfigSyncConflict, mailStatsArchiveEnabled, write,
   } = useVault();
   const [serverUrl, setServerUrl] = useState('');
   const [username, setUsername] = useState('');
@@ -124,6 +125,8 @@ export function SourcesSyncSection() {
         </p>}
         {configSyncStatus === 'conflict' && <div className="config-sync-alert" role="alert"><p>{t('settings.configSync.conflict')}</p><div className="native-settings-actions"><button className="btn-primary" type="button" onClick={() => void resolveConfigSyncConflict('local')}>{t('settings.configSync.keepLocal')}</button><button className="btn-ghost" type="button" disabled={status === 'busy' || pendingRestore !== null} onClick={useNextcloudVersion}>{t('settings.configSync.keepRemote')}</button></div></div>}
         {configSyncSettings && <div className="config-sync-sharing">
+          <label className="config-sync-archive"><input type="checkbox" checked={mailStatsArchiveEnabled}
+            onChange={event => write(ARCHIVE_SETTING, event.target.checked)} />{t('settings.configSync.archive')}</label>
           {qrDataUrl && <figure className="config-sync-qr"><div className="config-sync-qr__title"><QrCode size={18} />{t('settings.configSync.scanHint')}</div><img src={qrDataUrl} width={220} height={220} alt={t('settings.configSync.qrAlt')} /></figure>}
           <div className="native-settings-actions">
             <button className="btn-ghost" type="button" onClick={() => void navigator.clipboard.writeText(configSyncSettings.recoveryKey ?? '')}><Copy size={15} />{t('settings.configSync.copyRecoveryKey')}</button>

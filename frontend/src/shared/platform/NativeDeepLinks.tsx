@@ -205,6 +205,7 @@ export function NativeDeepLinks() {
     });
     const stateListener = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
       if (isActive) {
+        window.dispatchEvent(new Event('courrier:resume'));
         openShare();
         refreshMail();
         // Notification handling must never gate the Inbox refresh.

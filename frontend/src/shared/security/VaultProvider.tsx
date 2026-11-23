@@ -1,7 +1,7 @@
 import { persistVaultFields, readPersistedVault } from './vaultPersistence';
 import { get, set } from 'idb-keyval';
 import { createContext, FormEvent, Fragment, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { decryptVault, decryptVaultWithKey, deriveVaultKey, EncryptedVault, encryptVaultWithKey, exportVaultKey, generateVaultKey, importVaultKey } from './vaultCrypto';
+import { decryptVault, decryptVaultWithKey, deriveVaultKey, EncryptedVault, encryptVaultWithKey, exportVaultKey, generateVaultKey, importVaultKey, recoveryKeyToBytes } from './vaultCrypto';
 import { biometricApiAvailable, biometricUnlockAvailable, disableBiometricUnlock, enableBiometricUnlock, hasBiometricUnlock, unlockWithBiometrics } from './biometricUnlock';
 import { CloudDownload, Fingerprint, LockKeyhole, QrCode } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -36,11 +36,6 @@ function bytesToRecoveryKey(bytes: ArrayBuffer): string {
   let binary = ''; new Uint8Array(bytes).forEach(byte => { binary += String.fromCharCode(byte); });
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-function recoveryKeyToBytes(value: string): ArrayBuffer {
-  const normalized = value.trim().replace(/-/g, '+').replace(/_/g, '/');
-  const binary = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '='));
-  return Uint8Array.from(binary, char => char.charCodeAt(0)).buffer;
-}
 
 function deviceId(): string {
   let value = localStorage.getItem(DEVICE_ID_KEY);
@@ -74,6 +69,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
   }
 }
 interface VaultContextValue {
+  mailStatsArchiveEnabled: boolean;
   read<T>(key: string, fallback: T): T;
   write<T>(key: string, value: T): void;
   lock(): void;
@@ -554,6 +550,7 @@ export function VaultProvider({ children }: Readonly<{ children: ReactNode }>) {
 
   const configSyncInvitation = useMemo(() => configSyncSettings ? encodeConfigInvitation(configSyncSettings) : null, [configSyncSettings]);
   const contextValue = useMemo(() => ({
+    mailStatsArchiveEnabled: payload?.['mail-stats-archive-enabled'] === true,
     read, write, lock,
     biometricAvailable,
     biometricEnabled,
@@ -568,7 +565,7 @@ export function VaultProvider({ children }: Readonly<{ children: ReactNode }>) {
     disableConfigSync,
     resolveConfigSyncConflict,
     syncCalendarTags,
-  }), [read, write, lock, biometricAvailable, biometricEnabled, enableBiometrics, disableBiometrics, backupToNextcloud, restoreFromNextcloud, configSyncSettings, configSyncStatus, configSyncInvitation, configSyncSummary, disableConfigSync, resolveConfigSyncConflict, syncCalendarTags]);
+  }), [payload?.['mail-stats-archive-enabled'], read, write, lock, biometricAvailable, biometricEnabled, enableBiometrics, disableBiometrics, backupToNextcloud, restoreFromNextcloud, configSyncSettings, configSyncStatus, configSyncInvitation, configSyncSummary, disableConfigSync, resolveConfigSyncConflict, syncCalendarTags]);
 
   if (stored === undefined || !desktopSessionChecked) return <VaultLoading />;
   if (!payload) return <VaultScreen exists={stored !== null} busy={busy} error={error} biometricEnabled={biometricEnabled} onSubmit={submit} onBiometricUnlock={biometricUnlock} onRestore={restore} />;

@@ -1,5 +1,6 @@
 import { AndroidCalendarProvider } from './features/calendar/store/AndroidCalendarProvider';
 import MailDraftReceiver from './shared/components/MailDraftReceiver';
+import { MailArchiveWorker } from './features/mail/components/MailArchiveWorker';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { QueryPersistenceProvider } from './shared/QueryPersistenceProvider';
 import { OfflineMailProvider } from './shared/store/OfflineMailStore';
@@ -81,6 +82,7 @@ export default function App() {
                           <BrowserRouter>
                             <NativeDeepLinks />
                             <MailDraftReceiver />
+                            {!isCalendarWindow && <MailArchiveWorker />}
                             <Routes>
                               <Route path="/" element={isCalendarWindow ? <CalendarWindowView /> : <RootView />} />
                               <Route path="/mail" element={<RootView />} />

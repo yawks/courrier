@@ -7,6 +7,12 @@ export interface EncryptedVault {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+export function recoveryKeyToBytes(value: string): ArrayBuffer {
+  const normalized = value.trim().replace(/-/g, '+').replace(/_/g, '/');
+  const binary = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '='));
+  return Uint8Array.from(binary, char => char.charCodeAt(0)).buffer;
+}
+
 function asBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);

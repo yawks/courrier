@@ -21,6 +21,8 @@ In an open email, **Ctrl+F** (or **Cmd+F** on macOS) opens a sticky search bar b
 
 Focus an empty mail or event search field to rerun a recent search. Each keeps its last ten distinct searches on this device, without WebDAV sync.
 
+In the WebDAV backup settings, enable **Automatically archive weekly mail statistics** to save last week’s statistics immediately in the background and check again on startup or wake. Mail statistics reuse encrypted weekly files per account; browsing a month or custom range also fills missing completed weeks. Daily counts keep partial weeks accurate, while the current week stays live. Archives contain counts and contact breakdowns, not message subjects or bodies.
+
 In **Settings → Sources**, choose a sidebar icon for each mail account, import your own PNG, JPEG or WebP image (up to 5 MB), or restore the account initial. Imported images are scaled to fit a 96-pixel square and included in the encrypted WebDAV/Nextcloud configuration along with preset icon choices.
 
 Mail search accepts **has:attachment**, suggested when typing **has**, to find messages with attached files in Gmail, Exchange/EWS, JMAP and IMAP. IMAP searches the selected folder (Inbox by default); its other structured search filters remain unsupported. CalDAV/Nextcloud provides calendars, not email search.

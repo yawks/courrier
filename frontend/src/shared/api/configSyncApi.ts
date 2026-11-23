@@ -41,6 +41,28 @@ function parseDocument(content: string): RemoteVaultDocument {
   throw new Error('invalidRemoteVault');
 }
 
+function statsArgs(location: NextcloudConfigLocation, week: string, scope: string) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(week) || !/^[0-9a-f]{64}$/.test(scope)) throw new Error('invalidStatsResource');
+  const url = new URL(`.courrier-mail-stats-v1-${week}-${scope}.enc`, configWebDavUrl(location));
+  return { url: url.href, username: location.username.trim(), password: location.password };
+}
+
+export async function fetchStatsFile(location: NextcloudConfigLocation, week: string, scope: string) {
+  const result = await command<{ exists: boolean; content?: string }>('config_webdav_fetch', statsArgs(location, week, scope));
+  if (!result.exists) return null;
+  if (!result.content) throw new Error('invalidStatsFile');
+  return JSON.parse(result.content) as EncryptedVault;
+}
+
+export async function createStatsFile(location: NextcloudConfigLocation, week: string, scope: string, file: EncryptedVault) {
+  const result = await command<{ ok: boolean; conflict?: boolean }>('config_webdav_put', {
+    ...statsArgs(location, week, scope), content: JSON.stringify(file),
+  });
+  if (result.conflict) return false;
+  if (!result.ok) throw new Error('statsUploadFailed');
+  return true;
+}
+
 export async function fetchRemoteVault(location: NextcloudConfigLocation): Promise<RemoteVaultResult> {
   const result = await command<{ exists: boolean; content?: string; etag?: string }>('config_webdav_fetch', {
     url: configWebDavUrl(location), username: location.username.trim(), password: location.password,

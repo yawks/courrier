@@ -503,3 +503,6 @@
   font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.45;
 }
+.config-sync-archive { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: calc(14px * var(--font-scale, 1)); }
+.config-sync-archive input { flex: none; accent-color: var(--primary); }
+.config-sync-archive input:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }

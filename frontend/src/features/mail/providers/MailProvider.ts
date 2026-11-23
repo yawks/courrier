@@ -97,6 +97,8 @@ export interface MailProvider {
   getCapabilities?(): Promise<MailProviderCapabilities>;
 
   listThreads(folder: string, maxCount?: number, offset?: number): Promise<MailThread[]>;
+  /** For providers whose interactive lists tolerate incomplete pages. */
+  listStatsThreads?(folder: string, maxCount: number, offset: number): Promise<MailThread[]>;
   /** Total number of conversations in a folder, when the protocol exposes it. */
   getThreadCount?(folder: string): Promise<number>;
   /** Load a preview lazily when listThreads intentionally omits it. */

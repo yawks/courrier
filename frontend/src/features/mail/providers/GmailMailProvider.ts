@@ -373,10 +373,14 @@ export class GmailMailProvider implements MailProvider {
 
   // ── Threads ────────────────────────────────────────────────────────────────
 
-  async listThreads(folder: string, maxCount = 50, offset = 0): Promise<MailThread[]> {
+  listStatsThreads(folder: string, maxCount: number, offset: number) {
+    return this.listThreads(folder, maxCount, offset, true);
+  }
+
+  async listThreads(folder: string, maxCount = 50, offset = 0, strict = false): Promise<MailThread[]> {
     if (folder === 'scheduled') return [];
     const token = await this.token();
-    const label = folderToLabel(folder);
+    const label = folderToLabel(folder === 'INBOX' ? 'inbox' : folder);
     const search = folder === 'archive' ? 'in:archive' : folder === 'snoozed' ? 'is:snoozed' : undefined;
     if (!label && !search) return [];
 
@@ -414,7 +418,7 @@ export class GmailMailProvider implements MailProvider {
     for (let i = 0; i < res.threads.length; i += CONCURRENCY) {
       const batch = res.threads.slice(i, i + CONCURRENCY);
       const batchResults = await Promise.all(
-        batch.map(t => this.fetchThreadSummary(token, t.id, t.snippet ?? '', label ?? undefined))
+        batch.map(t => this.fetchThreadSummary(token, t.id, t.snippet ?? '', label ?? undefined, strict))
       );
       results.push(...batchResults);
     }
@@ -448,6 +452,7 @@ export class GmailMailProvider implements MailProvider {
     threadId: string,
     snippet: string,
     folderLabel?: string,
+    strict = false,
   ): Promise<MailThread | null> {
     try {
       const thread = await this.gFetch<GmailThread>(
@@ -458,7 +463,10 @@ export class GmailMailProvider implements MailProvider {
       );
 
       const messages = thread.messages ?? [];
-      if (!messages.length) return null;
+      if (!messages.length) {
+        if (strict) throw new Error('missingGmailThread');
+        return null;
+      }
 
       const first = messages[0];
       const last = messages[messages.length - 1];
@@ -512,7 +520,8 @@ export class GmailMailProvider implements MailProvider {
         cc_recipients: parseAddressList(fh(recipientSource, 'Cc')),
         unique_senders,
       };
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       return null;
     }
   }

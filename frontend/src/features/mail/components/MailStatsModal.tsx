@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { ContactAvatar } from './ContactAvatar';
 import type { MailProvider } from '../providers/MailProvider';
-import type { MailThread } from '../types';
+import { loadAccountDays, localDay, type StatsDay } from '../utils/mailStatsArchive';
+import { useStatsArchiveLocation } from '../hooks/useStatsArchiveLocation';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -188,12 +189,17 @@ function getPreviousDateRange(range: DateRange, preset: PeriodPreset): DateRange
       to: shiftDateByDays(range.to, -7),
     };
   }
-  if (preset === 'thismonth' || preset === 'lastmonth') {
+  if (preset === 'lastmonth') {
+    return { from: shiftDateByMonths(range.from, -1), to: new Date(range.from.getTime() - 1) };
+  }
+  if (preset === 'thismonth') {
     return { from: shiftDateByMonths(range.from, -1), to: shiftDateByMonths(range.to, -1) };
   }
-  const duration = range.to.getTime() - range.from.getTime() + 1;
+  // Count calendar days, including across daylight-saving transitions.
+  const ordinal = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  const length = ordinal(range.to) - ordinal(range.from) + 1;
   const to = new Date(range.from.getTime() - 1);
-  return { from: new Date(to.getTime() - duration + 1), to };
+  return { from: shiftDateByDays(range.from, -length), to };
 }
 
 function EvolutionBadge({ current, previous, ready, locale, newLabel, comparisonLabel }: {
@@ -220,8 +226,7 @@ function EvolutionBadge({ current, previous, ready, locale, newLabel, comparison
 // ── Stats computation ──────────────────────────────────────────────────────────
 
 function computeStats(
-  inboxByAccount: Map<string, MailThread[]>,
-  sentByAccount: Map<string, MailThread[]>,
+  byAccount: Map<string, StatsDay[]>,
   accounts: MailAccount[],
   dateRange: DateRange,
   groupBy: 'day' | 'week' | 'month',
@@ -245,16 +250,13 @@ function computeStats(
   // Own display names: used to filter EWS display-name self-references (no @ in to_recipients)
   const ownNames = new Set(accounts.filter(a => a.name).map(a => a.name!.toLowerCase()));
 
-  const inRange = (t: MailThread) => {
-    const d = new Date(t.last_delivery_time);
-    return d >= dateRange.from && d <= dateRange.to;
-  };
+  const from = localDay(dateRange.from), to = localDay(dateRange.to);
 
   const upsertContact = (
     email: string | null | undefined,
     name: string | null | undefined,
     account: MailAccount,
-    kind: 'sent' | 'received',
+    counts: { sent: number; received: number },
   ) => {
     const emailNorm = email?.trim().toLowerCase();
     const nameNorm = name?.trim();
@@ -275,8 +277,9 @@ function computeStats(
     if (emailNorm && !cs.email) cs.email = emailNorm;
     if (nameNorm && cs.name === cs.email) cs.name = nameNorm;
 
-    cs[kind]++;
-    cs.total++;
+    cs.sent += counts.sent;
+    cs.received += counts.received;
+    cs.total += counts.sent + counts.received;
     const accKey = account.id;
     if (!cs.accountSet.has(accKey)) {
       cs.accountSet.set(accKey, { id: account.id, email: account.email, providerType: account.providerType, color: account.color });
@@ -290,39 +293,18 @@ function computeStats(
       total: 0, sent: 0, received: 0,
     };
 
-    for (const thread of (inboxByAccount.get(account.id) ?? [])) {
-      if (!inRange(thread)) continue;
-      const key = getGroupKey(new Date(thread.last_delivery_time), groupBy);
-      const tp = timeMap.get(key) ?? { sent: 0, received: 0 };
-      tp.received++; timeMap.set(key, tp);
-      accStat.received++; totalReceived++;
-      // Prefer unique_senders (Rust-populated, own-email already filtered) over from_email/from_name.
-      // EWS unique_senders uses the same display-name format as to_recipients, so keys match for merge.
-      if (thread.unique_senders && thread.unique_senders.length > 0) {
-        for (const s of thread.unique_senders) {
-          upsertContact(s.email, s.name, account, 'received');
-        }
-      } else {
-        upsertContact(thread.from_email, thread.from_name, account, 'received');
-      }
-    }
-
-    for (const thread of (sentByAccount.get(account.id) ?? [])) {
-      if (!inRange(thread)) continue;
-      const key = getGroupKey(new Date(thread.last_delivery_time), groupBy);
-      const tp = timeMap.get(key) ?? { sent: 0, received: 0 };
-      tp.sent++; timeMap.set(key, tp);
-      accStat.sent++; totalSent++;
-      // A sent message concerns every explicit recipient, not only the To field.
-      // Deduplicate because the same address can occasionally occur in To and Cc.
-      const recipients = [...(thread.to_recipients ?? []), ...(thread.cc_recipients ?? [])];
-      const seenRecipients = new Set<string>();
-      for (const r of recipients) {
-        const recipientKey = r.email.trim().toLowerCase() || r.name?.trim().toLowerCase();
-        if (!recipientKey || seenRecipients.has(recipientKey)) continue;
-        seenRecipients.add(recipientKey);
-        upsertContact(r.email, r.name, account, 'sent');
-      }
+    for (const day of byAccount.get(account.id) ?? []) {
+      if (day.day < from || day.day > to) continue;
+      const key = getGroupKey(new Date(`${day.day}T12:00:00`), groupBy);
+      const point = timeMap.get(key) ?? { sent: 0, received: 0 };
+      point.sent += day.sent;
+      point.received += day.received;
+      timeMap.set(key, point);
+      accStat.received += day.received;
+      accStat.sent += day.sent;
+      totalReceived += day.received;
+      totalSent += day.sent;
+      for (const person of day.contacts) upsertContact(person.email, person.name, account, person);
     }
 
     accStat.total = accStat.sent + accStat.received;
@@ -528,11 +510,11 @@ const CUSTOM_FROM_STORAGE_KEY = 'mail-stats-custom-from';
 const CUSTOM_TO_STORAGE_KEY = 'mail-stats-custom-to';
 
 function storedPeriod(): PeriodPreset {
-  if (typeof window === 'undefined') return 'thisweek';
+  if (typeof window === 'undefined') return 'lastweek';
   const value = localStorage.getItem(PERIOD_STORAGE_KEY);
   return ['today', 'yesterday', 'thisweek', 'lastweek', 'thismonth', 'lastmonth', 'custom'].includes(value ?? '')
     ? value as PeriodPreset
-    : 'thisweek';
+    : 'lastweek';
 }
 
 function storedDate(key: string): Date | null {
@@ -553,8 +535,9 @@ export function MailStatsModal({ isOpen, onClose, allMailAccounts, allProviders,
   const [editingSide, setEditingSide] = useState<'from' | 'to' | null>(null);
   const [loading, setLoading] = useState(false);
   const [comparisonReady, setComparisonReady] = useState(false);
-  const [inboxByAccount, setInboxByAccount] = useState<Map<string, MailThread[]>>(new Map());
-  const [sentByAccount, setSentByAccount] = useState<Map<string, MailThread[]>>(new Map());
+  const [byAccount, setByAccount] = useState(new Map<string, StatsDay[]>());
+  const [failed, setFailed] = useState(false);
+  const archiveLocation = useStatsArchiveLocation();
   const [contactPage, setContactPage] = useState(0);
 
   // Read CSS vars for recharts (SVG attributes don't support CSS custom properties)
@@ -571,7 +554,7 @@ export function MailStatsModal({ isOpen, onClose, allMailAccounts, allProviders,
   const dateRange = useMemo(
     () => getDateRange(period, customFrom, customTo),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [period, customFrom?.toDateString(), customTo?.toDateString()]
+    [isOpen, period, customFrom?.toDateString(), customTo?.toDateString()]
   );
   const groupBy = useMemo(() => getGroupBy(dateRange), [dateRange]);
 
@@ -583,84 +566,24 @@ export function MailStatsModal({ isOpen, onClose, allMailAccounts, allProviders,
     if (customTo) localStorage.setItem(CUSTOM_TO_STORAGE_KEY, customTo.toISOString());
   }, [period, customFrom, customTo]);
 
+  const previousDateRange = useMemo(() => getPreviousDateRange(dateRange, period), [dateRange, period]);
   useEffect(() => {
     if (!isOpen) return;
-    let cancelled = false;
+    let active = true;
     setLoading(true);
+    setFailed(false);
     setComparisonReady(false);
     setContactPage(0);
-
-    const fetchAll = async () => {
-      const inbox = new Map<string, MailThread[]>();
-      const sent = new Map<string, MailThread[]>();
-
-      // Folders whose threads count as "sent" or should be skipped entirely
-      const SENT_IDS   = new Set(['sentitems', 'sent', 'sent mail']);
-      const SKIP_IDS   = new Set(['drafts', 'deleteditems', 'trash', 'spam', 'junkemail', 'junk', 'snoozed']);
-      const SKIP_NAMES = new Set(['sent', 'sent items', 'sent mail', 'drafts', 'brouillons',
-                                   'trash', 'deleted items', 'éléments supprimés', 'spam',
-                                   'junk', 'junk email', 'indésirables']);
-
-      await Promise.all(
-        allMailAccounts.map(async (account) => {
-          const provider = allProviders.get(account.id);
-          if (!provider) return;
-          // JMAP's listThreads internally multiplies maxCount×4 → use 50 to stay within server limits.
-          const maxCount = account.providerType === 'jmap' ? 50 : 200;
-          try {
-            // Discover all folders so custom/rule-filtered folders are included
-            const folders = await provider.listFolders().catch(() => []);
-            console.log(`[MailStats] ${account.email} — listFolders:`, folders.map(f => `${f.folder_id}=${f.display_name}`));
-            const receivedFolderIds = folders
-              .filter(f => {
-                const id = f.folder_id.toLowerCase();
-                const name = f.display_name.toLowerCase();
-                const keep = !SENT_IDS.has(id) && !SKIP_IDS.has(id) && !SKIP_NAMES.has(name);
-                if (!keep) console.log(`[MailStats]   ↳ skip "${f.display_name}" (id=${f.folder_id})`);
-                return keep;
-              })
-              .map(f => f.folder_id);
-
-            console.log(`[MailStats] ${account.email} — fetchFolders (${receivedFolderIds.length}):`, receivedFolderIds);
-            // Fall back to inbox only if folder listing failed
-            const fetchFolders = receivedFolderIds.length > 0 ? receivedFolderIds : ['inbox'];
-
-            const [receivedArrays, sentThreads] = await Promise.all([
-              Promise.all(fetchFolders.map(async (fid) => {
-                const threads = await provider.listThreads(fid, maxCount).catch(() => [] as MailThread[]);
-                console.log(`[MailStats]   folder ${fid} → ${threads.length} threads`);
-                return threads;
-              })),
-              provider.listThreads('sentitems', maxCount).catch(() => [] as MailThread[]),
-            ]);
-
-            // Deduplicate by conversation_id across all received folders
-            const receivedMap = new Map<string, MailThread>();
-            for (const threads of receivedArrays) {
-              for (const t of threads) {
-                if (!receivedMap.has(t.conversation_id)) receivedMap.set(t.conversation_id, t);
-              }
-            }
-
-            inbox.set(account.id, Array.from(receivedMap.values()));
-            sent.set(account.id, sentThreads);
-          } catch {
-            inbox.set(account.id, []);
-            sent.set(account.id, []);
-          }
-        })
-      );
-      if (!cancelled) {
-        setInboxByAccount(inbox);
-        setSentByAccount(sent);
-        setLoading(false);
-      }
-    };
-
-    fetchAll();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, accountKey, allProviders, period, customFrom?.toDateString(), customTo?.toDateString()]);
+    void Promise.all(allMailAccounts.map(async account => {
+      const provider = allProviders.get(account.id);
+      if (!provider) throw new Error('missingMailProvider');
+      const { days } = await loadAccountDays(provider, [dateRange, previousDateRange], archiveLocation, new Date(), () => active);
+      return [account.id, days] as const;
+    })).then(entries => { if (active) setByAccount(new Map(entries)); })
+      .catch(() => { if (active) setFailed(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [isOpen, accountKey, allProviders, dateRange, previousDateRange, archiveLocation]);
 
   const identityEmails = useMemo(
     () => new Set((accountIdentities ?? []).map(i => i.email.toLowerCase())),
@@ -668,14 +591,14 @@ export function MailStatsModal({ isOpen, onClose, allMailAccounts, allProviders,
   );
 
   const stats = useMemo(
-    () => computeStats(inboxByAccount, sentByAccount, allMailAccounts, dateRange, groupBy, locale, identityEmails),
-    [inboxByAccount, sentByAccount, allMailAccounts, dateRange, groupBy, locale, identityEmails]
+    () => computeStats(byAccount, allMailAccounts, dateRange, groupBy, locale, identityEmails),
+    [byAccount, allMailAccounts, dateRange, groupBy, locale, identityEmails]
   );
 
-  const previousDateRange = useMemo(() => getPreviousDateRange(dateRange, period), [dateRange, period]);
+
   const previousStats = useMemo(
-    () => computeStats(inboxByAccount, sentByAccount, allMailAccounts, previousDateRange, groupBy, locale, identityEmails),
-    [inboxByAccount, sentByAccount, allMailAccounts, previousDateRange, groupBy, locale, identityEmails]
+    () => computeStats(byAccount, allMailAccounts, previousDateRange, groupBy, locale, identityEmails),
+    [byAccount, allMailAccounts, previousDateRange, groupBy, locale, identityEmails]
   );
 
   // Let React paint the current period first, then reveal the comparison in a
@@ -793,7 +716,7 @@ export function MailStatsModal({ isOpen, onClose, allMailAccounts, allProviders,
 
         {/* Content */}
         <div className="mail-stats-body">
-          {loading ? (
+          {failed ? <p role="alert">{t('settings.configSync.statsFailed')}</p> : loading ? (
             <>
               <div className="mail-stats-skeleton-cards">
                 <div className="mail-stats-skeleton mail-stats-skeleton-card" />
