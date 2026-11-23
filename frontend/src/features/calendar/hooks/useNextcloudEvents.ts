@@ -5,12 +5,9 @@ import { resolveSharedCalDav } from '../utils/sharedCalendars';
 import { calDavLoadError, loadCalDavCalendar, type CalDavSnapshot } from '../utils/loadCalDavCalendar';
 import { cacheGetStale, cacheSet, cacheIsFresh, patchCachedEventRsvp, mergeCreatedEvents } from '../utils/eventCache';
 
+import { nextcloudDisplayKey as cacheKey } from '../utils/calendarDisplayCache';
+import { useCommittedInvitationReplies, usePendingInvitationReplies } from './useInvitationRsvp';
 const CACHE_TTL = 30 * 60 * 1000; // 30 min
-const CACHE_VERSION = 'v4';
-
-function cacheKey(calId: string) {
-  return `nextcloud-events:${CACHE_VERSION}:${calId}`;
-}
 
 export function useNextcloudEvents(calendars: CalendarConfig[], onLoaded?: (id: string, events: CalendarEvent[]) => void) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -22,6 +19,7 @@ export function useNextcloudEvents(calendars: CalendarConfig[], onLoaded?: (id: 
   const creationVersions = useRef(new Map<string, number>());
   const calendarsRef = useRef(calendars);
   calendarsRef.current = calendars;
+  useCommittedInvitationReplies(calendarsRef, 'nextcloud', setEvents, creationVersions);
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
 
@@ -101,6 +99,7 @@ export function useNextcloudEvents(calendars: CalendarConfig[], onLoaded?: (id: 
     setReadOnlyCalendarIds([...readOnlyIds]);
     setErrors(newErrors);
     setLoading(false);
+    if (calendarId && newErrors[calendarId]) return;
     return results;
   }, []);
 
@@ -134,7 +133,7 @@ export function useNextcloudEvents(calendars: CalendarConfig[], onLoaded?: (id: 
     return incoming;
   }, []);
 
-  return { events, loading, errors, refresh, refreshCreated, readOnlyCalendarIds };
+  return { events: usePendingInvitationReplies(events), loading, errors, refresh, refreshCreated, readOnlyCalendarIds };
 }
 
 /** Patch a single Nextcloud event's RSVP status in the IndexedDB cache. */

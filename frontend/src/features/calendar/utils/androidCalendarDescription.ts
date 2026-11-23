@@ -1,13 +1,15 @@
 /** Android descriptions are plain text; source HTML colors must not override the native theme. */
 export function androidCalendarDescription(description: string | undefined): string | undefined {
   if (!description) return description;
-  const decoder = document.createElement('textarea');
   let text = description;
-  for (let pass = 0; pass < 3; pass++) {
-    decoder.innerHTML = text;
-    const decoded = decoder.value;
-    if (decoded === text) break;
-    text = decoded;
+  if (text.includes('&')) {
+    const decoder = document.createElement('textarea');
+    for (let pass = 0; pass < 3; pass++) {
+      decoder.innerHTML = text;
+      const decoded = decoder.value;
+      if (decoded === text) break;
+      text = decoded;
+    }
   }
   const hasHtml = /<!--|<\/?[a-z][\w:-]*(?:\s|\/?>)/i.test(text);
   if (hasHtml) {

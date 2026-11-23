@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
+import { waitForContactWork } from './contactWork';
 
 export interface ContactObservation {
   email: string;
@@ -47,20 +48,28 @@ function nameQuality(name?: string): number {
   return /\s/.test(name) ? 3 : 2;
 }
 
-export async function recordContactObservations(accountId: string, observations: ContactObservation[]): Promise<number> {
-  if (!accountId || observations.length === 0) return 0;
-  let inserted = 0;
-  await db.transaction('rw', db.contacts, db.observations, async () => {
-    for (const observation of observations) {
-      const email = observation.email.trim().toLowerCase();
-      if (!email.includes('@') || /\s/.test(email)) continue;
-      const contactKey = `${accountId}\0${email}`;
-      const observationKey = `${contactKey}\0${observation.kind}\0${observation.eventId}`;
-      if (await db.observations.get(observationKey)) continue;
-      const current = await db.contacts.get(contactKey);
+const BATCH_SIZE = 128;
+async function writeBatch(accountId: string, observations: ContactObservation[]) {
+  const unique = new Map<string, { key: string; contactKey: string; email: string; observation: ContactObservation }>();
+  for (const observation of observations) {
+    const email = observation.email.trim().toLowerCase();
+    if (!email.includes('@') || /\s/.test(email)) continue;
+    const contactKey = `${accountId}\0${email}`;
+    const key = `${contactKey}\0${observation.kind}\0${observation.eventId}`;
+    if (!unique.has(key)) unique.set(key, { key, contactKey, email, observation });
+  }
+  if (!unique.size) return 0;
+  return db.transaction('rw', db.contacts, db.observations, async () => {
+    const known = await db.observations.bulkGet([...unique.keys()]);
+    const fresh = [...unique.values()].filter((_, i) => !known[i]);
+    if (!fresh.length) return 0;
+    const keys = [...new Set(fresh.map(item => item.contactKey))];
+    const existing = await db.contacts.bulkGet(keys);
+    const contacts = new Map(keys.map((key, index) => [key, existing[index]]));
+    for (const { contactKey, email, observation } of fresh) {
       const candidateName = usableContactName(observation.displayName, email);
       const candidateQuality = nameQuality(candidateName);
-      const row: ContactRow = current ?? {
+      const row: ContactRow = contacts.get(contactKey) ?? {
         key: contactKey, accountId, email, nameQuality: 0, firstSeenAt: observation.occurredAt,
         receivedCount: 0, sentCount: 0, eventCount: 0, lastSeenAt: observation.occurredAt,
       };
@@ -70,11 +79,28 @@ export async function recordContactObservations(accountId: string, observations:
       if (observation.kind === 'sent') row.sentCount += 1;
       else if (observation.kind === 'event') row.eventCount += 1;
       else row.receivedCount += 1;
-      await db.contacts.put(row);
-      await db.observations.add({ key: observationKey, contactKey, occurredAt: observation.occurredAt });
-      inserted += 1;
+      contacts.set(contactKey, row);
     }
+    await db.contacts.bulkPut(keys.map(key => contacts.get(key)!));
+    await db.observations.bulkAdd(fresh.map(({ key, contactKey, observation }) => ({ key, contactKey, occurredAt: observation.occurredAt })));
+    return fresh.length;
   });
+}
+
+export async function recordContactObservations(accountId: string, observations: Iterable<ContactObservation>, signal?: AbortSignal): Promise<number> {
+  if (!accountId) return 0;
+  let inserted = 0;
+  let batch: ContactObservation[] = [];
+  if (signal) await waitForContactWork(signal);
+  for (const observation of observations) {
+    batch.push(observation);
+    if (batch.length < BATCH_SIZE) continue;
+    inserted += await writeBatch(accountId, batch);
+    batch = [];
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (signal) await waitForContactWork(signal);
+  }
+  if (batch.length) inserted += await writeBatch(accountId, batch);
   return inserted;
 }
 
@@ -83,16 +109,18 @@ export async function searchContactIndex(accountIds: string[], query = '', maxCo
   const allowed = new Set(accountIds);
   const normalizedQuery = query.trim().toLowerCase();
   const cutoff = Math.floor(Date.now() / 1000) - 365 * 86_400;
-  const rows = (await db.contacts.toArray()).filter(row => allowed.has(row.accountId) && row.lastSeenAt >= cutoff &&
-    (!normalizedQuery || row.email.startsWith(normalizedQuery) || row.name?.toLowerCase().startsWith(normalizedQuery)));
   const merged = new Map<string, IndexedContact>();
-  for (const row of rows) {
-    const current = merged.get(row.email);
-    merged.set(row.email, current ? {
-      email: row.email, name: current.name ?? row.name,
-      receivedCount: current.receivedCount + row.receivedCount, sentCount: current.sentCount + row.sentCount,
-      eventCount: current.eventCount + row.eventCount, lastSeenAt: Math.max(current.lastSeenAt, row.lastSeenAt),
-    } : row);
+  for (const id of allowed) {
+    const rows = await db.contacts.where('accountId').equals(id).toArray();
+    for (const row of rows) {
+      if (row.lastSeenAt < cutoff || (normalizedQuery && !row.email.startsWith(normalizedQuery) && !row.name?.toLowerCase().startsWith(normalizedQuery))) continue;
+      const current = merged.get(row.email);
+      merged.set(row.email, current ? {
+        email: row.email, name: current.name ?? row.name,
+        receivedCount: current.receivedCount + row.receivedCount, sentCount: current.sentCount + row.sentCount,
+        eventCount: current.eventCount + row.eventCount, lastSeenAt: Math.max(current.lastSeenAt, row.lastSeenAt),
+      } : row);
+    }
   }
   const now = Math.floor(Date.now() / 1000);
   return [...merged.values()].sort((a, b) => {
@@ -101,14 +129,22 @@ export async function searchContactIndex(accountIds: string[], query = '', maxCo
   }).slice(0, Math.min(maxCount, 1000));
 }
 
-export async function cleanupContactIndex(maxAgeDays = 365): Promise<number> {
+export async function cleanupContactIndex(maxAgeDays = 365, signal?: AbortSignal): Promise<number> {
   const cutoff = Math.floor(Date.now() / 1000) - Math.max(1, maxAgeDays) * 86_400;
-  const stale = await db.contacts.where('lastSeenAt').below(cutoff).toArray();
-  await db.transaction('rw', db.contacts, db.observations, async () => {
-    await db.contacts.bulkDelete(stale.map(row => row.key));
-    for (const row of stale) await db.observations.where('contactKey').equals(row.key).delete();
-  });
-  return stale.length;
+  let removed = 0;
+  for (;;) {
+    if (signal) await waitForContactWork(signal);
+    const count = await db.transaction('rw', db.contacts, db.observations, async () => {
+      const keys = await db.contacts.where('lastSeenAt').below(cutoff).limit(BATCH_SIZE).primaryKeys();
+      if (!keys.length) return 0;
+      await db.contacts.bulkDelete(keys);
+      await db.observations.where('contactKey').anyOf(keys).delete();
+      return keys.length;
+    });
+    removed += count;
+    if (count < BATCH_SIZE) return removed;
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
 }
 
 export async function getContactBackfillState(accountId: string, folder: string): Promise<ContactBackfillState> {

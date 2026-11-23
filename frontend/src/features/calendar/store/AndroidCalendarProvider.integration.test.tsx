@@ -71,3 +71,22 @@ it('surfaces a native publication failure for retry', async () => {
   await act(async () => current.refresh());
   expect(current.state).toBe('success');
 });
+
+it('does not reparse event HTML or republish on an unrelated provider render', async () => {
+  localStorage.setItem('courrier-android-calendars-v1', '["g"]');
+  fixtures.events = { g: [{ id: 'event', title: 'Meeting', description: '<p>Calendar body</p>' } as CalendarEvent] };
+  await mount();
+  // HTML projection can yield to a timer before the native snapshot is published.
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(fixtures.publish.mock.lastCall?.[0][0]?.events?.[0]?.description).toBe('Calendar body');
+    });
+  });
+  const calls = fixtures.publish.mock.calls.length;
+  const create = vi.spyOn(document, 'createElement');
+  try {
+    await mount();
+    expect(create.mock.calls.filter(([tag]) => tag === 'template' || tag === 'textarea')).toHaveLength(0);
+    expect(fixtures.publish).toHaveBeenCalledTimes(calls);
+  } finally { create.mockRestore(); }
+});

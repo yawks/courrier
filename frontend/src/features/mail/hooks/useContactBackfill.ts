@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { MailProvider } from '../providers/MailProvider';
 import { DISPLAY_TO_STATIC } from '../utils';
 import { isOfflineLikeError } from '../../../shared/utils/networkError';
+import { waitForContactWork } from '../utils/contactWork';
 import {
   getContactBackfillState,
   recordContactObservations,
@@ -36,12 +37,23 @@ export function useContactBackfill(accounts: BackfillAccount[]): ContactBackfill
   const [status, setStatus] = useState<ContactBackfillStatus>({ state: 'idle', scanned: 0, inserted: 0 });
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     let completionTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastRefresh = 0;
+    let contactsChanged = false;
+    const refreshSuggestions = () => {
+      if (!contactsChanged || signal.aborted) return;
+      contactsChanged = false;
+      lastRefresh = Date.now();
+      void queryClient.invalidateQueries({ queryKey: ['contact-index'] });
+      void queryClient.invalidateQueries({ queryKey: ['contact-index-search'] });
+    };
     const run = async () => {
       // EWS exposes stable numeric offsets. Other providers need a cursor-based
       // backfill contract before they can safely resume across app restarts.
       for (const account of accounts.filter(item => item.providerType === 'ews' && item.provider?.backfillContacts)) {
+        await waitForContactWork(signal);
         const folders = await account.provider!.listFolders();
         const excluded = new Set(['drafts', 'deleteditems', 'spam', 'snoozed', 'scheduled']);
         const dynamicFolders = folders.flatMap(folder => {
@@ -55,7 +67,7 @@ export function useContactBackfill(accounts: BackfillAccount[]): ContactBackfill
           ...dynamicFolders,
         ];
         for (const folderEntry of backfillFolders) {
-          if (cancelled) return;
+          await waitForContactWork(signal);
           const folder = folderEntry.id;
           const state = await getContactBackfillState(account.id, folder);
           // A completed historical scan must still refresh the newest page on
@@ -67,8 +79,10 @@ export function useContactBackfill(accounts: BackfillAccount[]): ContactBackfill
           let processed = 0;
           let insertedTotal = 0;
           setStatus({ state: 'running', accountId: account.id, folder: folderEntry.label, scanned: offset, inserted: 0 });
-          while (!cancelled) {
+          while (!signal.aborted) {
+            await waitForContactWork(signal);
             const batch = await account.provider!.backfillContacts!(folder, offset, PAGE_SIZE);
+            await waitForContactWork(signal);
             const cutoff = Math.floor(Date.now() / 1000) - RETENTION_SECONDS;
             const owner = account.email.toLowerCase();
             const observations = batch.observations.filter(observation => {
@@ -77,12 +91,12 @@ export function useContactBackfill(accounts: BackfillAccount[]): ContactBackfill
               return observation.occurredAt >= cutoff && email !== owner
                 && !localPart.includes('noreply') && localPart !== 'mailerdaemon';
             });
-            const inserted = await recordContactObservations(account.id, observations);
+            const inserted = await recordContactObservations(account.id, observations, signal);
+            if (signal.aborted) return;
             insertedTotal += inserted;
-            if (inserted > 0) {
-              void queryClient.invalidateQueries({ queryKey: ['contact-index'] });
-              void queryClient.invalidateQueries({ queryKey: ['contact-index-search'] });
-            }
+            contactsChanged ||= inserted > 0;
+            // Re-ranking the index after every historical page competes with typing.
+            if (Date.now() - lastRefresh >= 10_000) refreshSuggestions();
 
             if (refreshNewestOnly) {
               setStatus({ state: 'running', accountId: account.id, folder: folderEntry.label, scanned: batch.itemCount, inserted: insertedTotal });
@@ -108,14 +122,17 @@ export function useContactBackfill(accounts: BackfillAccount[]): ContactBackfill
           }
         }
       }
-      if (!cancelled) {
+      if (!signal.aborted) {
+        refreshSuggestions();
         setStatus(current => ({ ...current, state: 'complete' }));
         completionTimer = setTimeout(() => {
-          if (!cancelled) setStatus({ state: 'idle', scanned: 0, inserted: 0 });
+          if (!signal.aborted) setStatus({ state: 'idle', scanned: 0, inserted: 0 });
         }, 30_000);
       }
     };
     void run().catch(error => {
+      if (signal.aborted) return;
+      refreshSuggestions();
       if (isOfflineLikeError(error)) {
         setStatus({ state: 'idle', scanned: 0, inserted: 0 });
         return;
@@ -124,7 +141,7 @@ export function useContactBackfill(accounts: BackfillAccount[]): ContactBackfill
       setStatus(current => ({ ...current, state: 'error', error: String(error) }));
     });
     return () => {
-      cancelled = true;
+      controller.abort();
       if (completionTimer) clearTimeout(completionTimer);
     };
   }, [accounts, queryClient]);

@@ -5,7 +5,7 @@ import { patchCachedEventRsvp } from '../utils/eventCache';
 import { useCalendarEvents, CALENDAR_KEYS } from './useCalendarQueries';
 import { calendarSyncCacheKey } from '../utils/calendarSync';
 
-const CACHE_VERSION = 'ews1';
+import { exchangeDisplayKey } from '../utils/calendarDisplayCache';
 
 export function useEWSEvents(calendars: CalendarConfig[], onLoaded?: (id: string, events: CalendarEvent[]) => void) {
   const ewsCals = useMemo(() => calendars.filter(c => c.type === 'exchange'), [calendars]);
@@ -29,7 +29,7 @@ export function useEWSEvents(calendars: CalendarConfig[], onLoaded?: (id: string
 /** Patch a single EWS event's RSVP status in the IndexedDB cache. */
 export function patchEWSCachedRsvp(calId: string, eventId: string, status: AttendeeStatus): Promise<void> {
   return Promise.all([
-    patchCachedEventRsvp(`ews-events:${CACHE_VERSION}:${calId}`, eventId, status),
+    patchCachedEventRsvp(exchangeDisplayKey(calId), eventId, status),
     patchCachedEventRsvp(calendarSyncCacheKey('exchange', calId), eventId, status),
   ]).then(() => {});
 }

@@ -1,6 +1,6 @@
 import {
   ChevronLeft,
-  ChartColumn,
+  ChartNoAxesCombined,
   ChevronRight,
   Ban,
   CalendarCheck,
@@ -91,11 +91,16 @@ export default function AppHeader({
   return (
     <>
     <header className="header app-shell-header app-mobile-header">
+      <div className="calendar-header-source">
       <button className="btn-icon app-mobile-header__sidebar" onClick={onToggleSidebar} title={t('header.toggleSidebar')}>
         <Menu size={20} />
       </button>
 
       <AppViewMenu current="calendar" />
+      <button type="button" className="btn-icon app-view-stats" onClick={onStats} title={t('calendarStats.title')} aria-label={t('calendarStats.title')}>
+        <ChartNoAxesCombined size={18} aria-hidden="true" />
+      </button>
+      </div>
 
       <div className="calendar-mobile-more-menu app-mobile-header__more" ref={mobileMenuRef}>
         <button
@@ -112,13 +117,6 @@ export default function AppHeader({
         {mobileMenuOpen && (
           <div className="mail-actions-menu calendar-mobile-more-menu__content" role="menu" aria-label={t('header.changeView')}>
             <div className="calendar-mobile-more-menu__label">{t('header.changeView')}</div>
-            <button type="button" role="menuitem" className="mail-actions-menu__item" onClick={() => {
-              mobileMenuRef.current?.querySelector('button')?.focus();
-              setMobileMenuOpen(false);
-              onStats();
-            }}>
-              <ChartColumn size={16} aria-hidden="true" /> {t('calendarStats.title')}
-            </button>
             {VIEW_TYPES.map((mobileView) => (
               <button
                 type="button"
@@ -141,19 +139,13 @@ export default function AppHeader({
               <CalendarCheck size={16} aria-hidden="true" />
               {t('header.today')}
             </button>
+            <button type="button" role="menuitem" className="mail-actions-menu__item calendar-narrow-refresh" disabled={loading}
+              onClick={() => { setMobileMenuOpen(false); void onRefresh(); }}>
+              <RefreshCw size={16} aria-hidden="true" />{t('header.refresh')}
+            </button>
           </div>
         )}
       </div>
-
-      <button
-        className="btn-today calendar-header-desktop-action"
-        onClick={onToday}
-        title={t('header.today')}
-        aria-label={t('header.today')}
-      >
-        <CalendarCheck className="btn-today-icon" size={18} aria-hidden="true" />
-        <span>{t('header.today')}</span>
-      </button>
 
       <div className="header-nav">
         <button className="btn-icon" onClick={onPrev} title={t('header.prev')}>
@@ -166,13 +158,13 @@ export default function AppHeader({
 
       <span className="header-date-label">{dateLabel}</span>
 
-      <div className="header-spacer app-mobile-header__spacer" />
-      <button type="button" className="btn-icon calendar-header-desktop-action" onClick={onStats} title={t('calendarStats.title')} aria-label={t('calendarStats.title')}>
-        <ChartColumn size={17} aria-hidden="true" />
+      <button type="button" className="btn-today calendar-header-desktop-action" onClick={onToday}>
+        {t('header.today')}
       </button>
+      <div className="header-spacer app-mobile-header__spacer" />
 
       <button className="btn-search app-mobile-header__search" onClick={onSearch} title={t('search.open')}>
-        <Search size={16} />
+        <Search size={14} className="mail-search-bar__icon" />
         <span className="btn-search-label">{t('search.button')}</span>
         <kbd className="btn-search-kbd">{shortcutLabel}</kbd>
       </button>

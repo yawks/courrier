@@ -146,75 +146,46 @@ export function formatTime(date: unknown): string {
 }
 
 // ── Themes ────────────────────────────────────────────────────────────────────
-export const LIGHT_THEME = {
+// Toast UI writes these strings as CSS. Resolve them against the same
+// workspace tokens as the sidebar, including when the user switches themes.
+const gridBorder = '1px solid var(--border)';
+const gridSelection = { backgroundColor: 'color-mix(in srgb, var(--primary) 10%, transparent)', border: '1px solid var(--primary)' };
+export const CALENDAR_THEME = {
   common: {
-    backgroundColor: '#ffffff',
-    border: '1px solid #dadce0',
-    holiday: { color: '#d93025' },
-    saturday: { color: '#1a73e8' },
-    today: { color: '#ffffff', backgroundColor: '#1a73e8' },
-    gridSelection: { backgroundColor: 'rgba(26,115,232,0.06)', border: '1px solid #1a73e8' },
+    backgroundColor: 'var(--bg)',
+    border: gridBorder,
+    holiday: { color: 'var(--danger)' },
+    saturday: { color: 'var(--primary)' },
+    dayName: { color: 'var(--text-muted)' },
+    today: { color: 'var(--bg)', backgroundColor: 'var(--primary)' },
+    gridSelection,
   },
   week: {
     dayName: {
       borderLeft: 'none',
       borderTop: 'none',
-      borderBottom: '1px solid #dadce0',
-      backgroundColor: '#ffffff',
+      borderBottom: gridBorder,
+      backgroundColor: 'var(--calendar-band)',
     },
-    dayGrid: { borderRight: '1px solid #dadce0', backgroundColor: '' },
-    dayGridLeft: { borderRight: '1px solid #dadce0', backgroundColor: '#ffffff', width: '72px' },
-    timeGrid: { borderRight: '1px solid #dadce0' },
-    timeGridLeft: { backgroundColor: '#ffffff', borderRight: '1px solid #dadce0', width: '72px' },
-    timeGridHourLine: { borderBottom: '1px solid #dadce0' },
+    dayGrid: { borderRight: gridBorder, backgroundColor: '' },
+    dayGridLeft: { borderRight: gridBorder, backgroundColor: 'var(--calendar-band)', width: '72px' },
+    timeGrid: { borderRight: gridBorder },
+    timeGridLeft: { backgroundColor: 'var(--calendar-band)', borderRight: gridBorder, width: '72px' },
+    timeGridHourLine: { borderBottom: gridBorder },
     timeGridHalfHourLine: { borderBottom: 'none' },
-    weekend: { backgroundColor: '#fafafa' },
-    today: { color: '#202124', backgroundColor: 'rgba(26,115,232,0.05)' },
-    pastDay: { color: '#9aa0a6' },
-    pastTime: { color: '#9aa0a6' },
-    gridSelection: { backgroundColor: 'rgba(26,115,232,0.06)', border: '1px solid #1a73e8' },
+    weekend: { backgroundColor: 'color-mix(in srgb, var(--bg-hover) 30%, var(--bg))' },
+    today: { color: 'var(--text)', backgroundColor: 'color-mix(in srgb, var(--primary) 6%, transparent)' },
+    pastDay: { color: 'var(--text-muted)' },
+    pastTime: { color: 'var(--text-muted)' },
+    gridSelection,
   },
   month: {
-    dayName: { borderLeft: 'none', backgroundColor: '#f8f9fa', color: '#70757a' },
-    weekend: { backgroundColor: '#fafafa' },
-    holidayExcessView: { color: '#d93025' },
-    dayExcessView: { color: '#1a73e8' },
-    moreView: { border: '1px solid #dadce0', backgroundColor: '#ffffff', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' },
-    moreViewTitle: { backgroundColor: '#f8f9fa' },
-  },
-};
-
-export const DARK_THEME = {
-  common: {
-    backgroundColor: DARK_CALENDAR_SURFACE,
-    border: '1px solid #3c4043',
-    holiday: { color: '#c8607a' },
-    saturday: { color: '#6d9ee8' },
-    dayName: { color: '#a8b4cc' },
-    today: { color: DARK_CALENDAR_SURFACE, backgroundColor: '#8ab4f8' },
-    gridSelection: { backgroundColor: 'rgba(109,158,232,0.1)', border: '1px solid #6d9ee8' },
-  },
-  week: {
-    dayName: { borderLeft: 'none', borderTop: '1px solid #3c4043', borderBottom: '1px solid #3c4043', backgroundColor: DARK_CALENDAR_SURFACE },
-    dayGrid: { borderRight: '1px solid #3c4043', backgroundColor: '' },
-    dayGridLeft: { borderRight: '1px solid #3c4043', backgroundColor: DARK_CALENDAR_SURFACE, width: '72px' },
-    timeGrid: { borderRight: '1px solid #3c4043' },
-    timeGridLeft: { backgroundColor: DARK_CALENDAR_SURFACE, borderRight: '1px solid #3c4043', width: '72px' },
-    timeGridHourLine: { borderBottom: '1px solid #3c4043' },
-    timeGridHalfHourLine: { borderBottom: 'none' },
-    weekend: { backgroundColor: '#141618' },
-    today: { color: '#a8b4cc', backgroundColor: 'rgba(109,158,232,0.07)' },
-    pastDay: { color: '#80868b' },
-    pastTime: { color: '#80868b' },
-    gridSelection: { backgroundColor: 'rgba(109,158,232,0.1)', border: '1px solid #6d9ee8' },
-  },
-  month: {
-    dayName: { borderLeft: 'none', backgroundColor: DARK_CALENDAR_SURFACE, color: '#bdc1c6' },
-    weekend: { backgroundColor: '#141618' },
-    holidayExcessView: { color: '#c8607a' },
-    dayExcessView: { color: '#a8b4cc' },
-    moreView: { border: '1px solid #3c4043', backgroundColor: DARK_CALENDAR_SURFACE, boxShadow: '0 4px 12px rgba(0,0,0,0.6)' },
-    moreViewTitle: { backgroundColor: '#202124' },
+    dayName: { borderLeft: 'none', backgroundColor: 'var(--calendar-band)', color: 'var(--text-muted)' },
+    weekend: { backgroundColor: 'color-mix(in srgb, var(--bg-hover) 30%, var(--bg))' },
+    holidayExcessView: { color: 'var(--danger)' },
+    dayExcessView: { color: 'var(--primary)' },
+    moreView: { border: gridBorder, backgroundColor: 'var(--bg)', boxShadow: '0 4px 12px var(--shadow)' },
+    moreViewTitle: { backgroundColor: 'var(--calendar-band)' },
   },
 };
 

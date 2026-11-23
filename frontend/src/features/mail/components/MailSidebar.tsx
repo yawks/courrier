@@ -15,6 +15,8 @@ interface FolderNode {
 }
 
 interface MailSidebarProps {
+  readonly unified: boolean;
+  readonly selectedFolderAccountId?: string;
   readonly selectedFolder: Folder;
   readonly onSelectFolder: (f: Folder, accountId?: string) => void;
   readonly onCompose: () => void;
@@ -103,6 +105,7 @@ function buildFolderTree(folders: DynamicFolderEntry[]): FolderNode[] {
 }
 
 function FolderTreeNode({
+  unified, selectedFolderAccountId,
   node,
   depth,
   selectedFolder,
@@ -111,6 +114,8 @@ function FolderTreeNode({
   onToggleExpand,
   archive = false,
 }: {
+  readonly unified: boolean;
+  readonly selectedFolderAccountId?: string;
   readonly node: FolderNode;
   readonly depth: number;
   readonly selectedFolder: Folder;
@@ -123,7 +128,9 @@ function FolderTreeNode({
   const { entry, label, children, isVirtual } = node;
   const hasChildren = children.length > 0;
   const isExpanded = expandedFolders.has(entry.folder_id);
-  const isActive = selectedFolder === entry.folder_id && !isVirtual;
+  const isActive = selectedFolder === entry.folder_id && !isVirtual
+    && (!unified || !selectedFolderAccountId || selectedFolderAccountId === entry.accountId);
+  const source = unified && !isVirtual ? entry.accountLabel : undefined;
 
   const handleMainClick = () => {
     if (isVirtual) {
@@ -139,9 +146,12 @@ function FolderTreeNode({
         className={`mail-folder-row${isActive ? ' active' : ''}`}
         style={{ paddingLeft: `${depth * 14}px` }}
       >
-        <button className="mail-folder-main" onClick={handleMainClick}>
+        <button className="mail-folder-main" onClick={handleMainClick}
+          title={source ? `${entry.display_name} · ${source}` : undefined}
+          aria-label={source ? `${entry.display_name} · ${source}` : undefined}>
           {archive ? <Archive size={16} /> : <FolderIcon size={16} />}
           <span className="mail-folder-btn__name">{archive ? t('mail.sidebar.archive') : label}</span>
+          {source && <span className="mail-folder-source-dot" aria-hidden="true" style={{ backgroundColor: entry.accountColor }} />}
         </button>
         {hasChildren && (
           <button
@@ -162,6 +172,7 @@ function FolderTreeNode({
         <FolderTreeNode
           key={`${child.entry.accountId ?? ''}:${child.entry.folder_id}`}
           node={child}
+          unified={unified} selectedFolderAccountId={selectedFolderAccountId}
           depth={depth + 1}
           selectedFolder={selectedFolder}
           onSelectFolder={onSelectFolder}
@@ -174,6 +185,7 @@ function FolderTreeNode({
 }
 
 export function MailSidebar({
+  unified, selectedFolderAccountId,
   selectedFolder,
   onSelectFolder,
   onCompose,
@@ -229,6 +241,7 @@ export function MailSidebar({
   </button>;
   const treeRow = (node: FolderNode, archive = false) => <FolderTreeNode
     key={`${node.entry.accountId ?? ''}:${node.entry.folder_id}`} node={node} depth={0} archive={archive}
+    unified={unified} selectedFolderAccountId={selectedFolderAccountId}
     selectedFolder={selectedFolder} onSelectFolder={onSelectFolder}
     expandedFolders={expandedFolders} onToggleExpand={handleToggleExpand} />;
 

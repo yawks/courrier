@@ -47,14 +47,25 @@
 [data-theme="dark"] .toastui-calendar-layout,
 [data-theme="dark"] .toastui-calendar-month,
 [data-theme="dark"] .toastui-calendar-week-view {
-  background: #111315;
-  color: #bdc1c6;
+  background: var(--bg);
+  color: var(--text);
 }
 
 [data-theme="dark"] .toastui-calendar-panel,
 [data-theme="dark"] .toastui-calendar-day-name__date,
 [data-theme="dark"] .toastui-calendar-day-name__name {
-  color: #bdc1c6;
+  color: var(--text-muted);
+}
+
+/* Shared workspace palette; preferences and full-screen dialogs keep the root theme. */
+[data-theme="dark"] :is(.mail-app, .calendar-app) {
+  --bg: #14171c;
+  --bg-sidebar: #0e1014;
+  --bg-hover: #22262e;
+  --border: #30353e;
+  --text: #f1f3f4;
+  --text-muted: #aeb6c0;
+  --shadow: rgb(0 0 0 / 35%);
 }
 
 body {
@@ -123,6 +134,13 @@ body {
 .app-view-menu {
   position: relative;
   flex-shrink: 0;
+}
+
+.app-view-menu .app-view-menu__trigger {
+  font-family: inherit;
+  font-size: calc(18px * var(--font-scale, 1));
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .app-view-menu__trigger {

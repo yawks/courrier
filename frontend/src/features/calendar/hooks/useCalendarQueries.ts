@@ -1,4 +1,5 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { applyInvitationReply, subscribeCommittedInvitationReplies, usePendingInvitationReplies } from './useInvitationRsvp';
 import { CalendarConfig, CalendarEvent } from '../../../shared/types';
 import { useExchangeAuth } from '../../../shared/store/ExchangeAuthStore';
 import i18n from '../../../i18n';
@@ -7,6 +8,7 @@ import { exchangeCalendarApi } from '../../../shared/api/exchangeCalendarApi';
 import { cacheGetStale, cacheSet } from '../utils/eventCache';
 import { synchronizeEwsCalendar } from '../utils/ewsCalendarSync';
 import { calendarSourceFingerprint, calendarSyncCacheKey } from '../utils/calendarSync';
+import { exchangeDisplayKey } from '../utils/calendarDisplayCache';
 
 export const CALENDAR_KEYS = {
   all: ['calendar'] as const,
@@ -143,13 +145,20 @@ export async function fetchEWSItem(cal: CalendarConfig, accessToken: string, ite
 export function useCalendarEvents(calendars: CalendarConfig[], onLoaded?: (id: string, events: CalendarEvent[]) => void) {
   const { getValidToken: getEwsToken } = useExchangeAuth();
   const queryClient = useQueryClient();
+  useEffect(() => subscribeCommittedInvitationReplies(reply => {
+    if (!calendars.some(cal => cal.type === 'exchange' && cal.id === reply.event.calendarId)) return;
+    const key = CALENDAR_KEYS.events(reply.event.calendarId);
+    void queryClient.cancelQueries({ queryKey: key, exact: true }, { revert: false });
+    queryClient.setQueryData<CalendarEvent[]>(key, events =>
+      events?.map(event => applyInvitationReply(event, reply)));
+  }), [calendars, queryClient]);
 
   const results = useQueries({
     queries: calendars.map(cal => ({
       queryKey: CALENDAR_KEYS.events(cal.id),
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         if (cal.type === 'exchange') {
-          const cacheKey = `ews-events:ews1:${cal.id}`;
+          const cacheKey = exchangeDisplayKey(cal.id);
           if (queryClient.getQueryData(CALENDAR_KEYS.events(cal.id)) === undefined) {
             let cached = await cacheGetStale<CalendarEvent[]>(cacheKey);
             if (!cached) {
@@ -223,9 +232,10 @@ export function useCalendarEvents(calendars: CalendarConfig[], onLoaded?: (id: s
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errorTimestamps]);
 
+  const events = usePendingInvitationReplies(allEvents);
   return useMemo(() => ({
-    events: allEvents,
+    events,
     isLoading,
     errors,
-  }), [allEvents, isLoading, errors]);
+  }), [events, isLoading, errors]);
 }

@@ -520,12 +520,12 @@ export function useCalendarLogic() {
         queryClient.setQueryData<CalendarEvent[]>(CALENDAR_KEYS.events(cal.id), (cached) =>
           cached?.map((cachedEvent) => affectedIdSet.has(cachedEvent.id) ? makeOptimistic(cachedEvent) : cachedEvent),
         );
-        setOptimisticUpdated((prev) => {
-          const next = new Map(prev);
-          for (const id of affectedIds) next.delete(id);
-          return next;
-        });
       }
+      setOptimisticUpdated((prev) => {
+        const next = new Map(prev);
+        for (const id of affectedIds) next.delete(id);
+        return next;
+      });
     } catch (e) {
       setOptimisticUpdated((prev) => {
         const n = new Map(prev);

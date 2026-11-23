@@ -360,7 +360,7 @@ export function useMailPageLogic() {
   const sidebarDynamicFolders = useMemo(() => {
     // Gmail archives by removing INBOX; there is no Archive label to list.
     const gmailArchives = allAccountInfo.filter(a => a.provider?.providerType === 'gmail' && (isAllMode || a.id === selectedAccountId))
-      .map(a => ({ folder_id: 'archive', display_name: 'Archive', unread_count: 0, total_count: 0, accountId: a.id, accountLabel: a.label }));
+      .map(a => ({ folder_id: 'archive', display_name: 'Archive', unread_count: 0, total_count: 0, accountId: a.id, accountLabel: a.email, accountColor: a.color }));
     if (isAllMode) return [...allModeDynamicFolders, ...gmailArchives];
     const info = allAccountInfo.find(a => a.id === selectedAccountId);
     return [...gmailArchives, ...(folderQuery.data ?? [])
@@ -458,24 +458,26 @@ export function useMailPageLogic() {
     return grouped;
   }, [allMailAccounts, selectedAccountId, selectedFolder, stableThreads]);
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     Promise.all([...observationsByAccount].map(([accountId, observations]) =>
-      recordContactObservations(accountId, observations)
+      recordContactObservations(accountId, observations, controller.signal)
     )).then(results => {
-      if (!cancelled && results.some(count => count > 0)) {
+      if (!controller.signal.aborted && results.some(count => count > 0)) {
         void queryClient.invalidateQueries({ queryKey: ['contact-index'] });
         void queryClient.invalidateQueries({ queryKey: ['contact-index-search'] });
       }
-    }).catch(error => console.error('[contact-index] unable to record observations', error));
-    return () => { cancelled = true; };
+    }).catch(error => { if (!controller.signal.aborted) console.error('[contact-index] unable to record observations', error); });
+    return () => controller.abort();
   }, [observationsByAccount, queryClient]);
   useEffect(() => {
-    cleanupContactIndex(365)
+    const controller = new AbortController();
+    cleanupContactIndex(365, controller.signal)
       .then(deleted => {
         if (deleted > 0) void queryClient.invalidateQueries({ queryKey: ['contact-index'] });
         if (deleted > 0) void queryClient.invalidateQueries({ queryKey: ['contact-index-search'] });
       })
-      .catch(error => console.error('[contact-index] cleanup failed', error));
+      .catch(error => { if (!controller.signal.aborted) console.error('[contact-index] cleanup failed', error); });
+    return () => controller.abort();
   }, [queryClient]);
   const mailContacts = useMemo<RecipientEntry[]>(() => {
     const merged = new Map<string, RecipientEntry>();

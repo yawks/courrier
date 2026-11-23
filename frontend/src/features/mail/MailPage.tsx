@@ -785,7 +785,7 @@ export default function MailApp() {
           <Menu size={20} />
         </button>
         <AppViewMenu current="mail" />
-        <button type="button" className="btn-icon mail-view-stats" onClick={() => setStatsOpen(true)}
+        <button type="button" className="btn-icon app-view-stats" onClick={() => setStatsOpen(true)}
           title={t('mail.stats.title')} aria-label={t('mail.stats.title')}>
           <ChartNoAxesCombined size={18} />
         </button>
@@ -970,6 +970,8 @@ export default function MailApp() {
                   </div>
                 )}
                 <MailSidebar
+                  unified={isAllMode}
+                  selectedFolderAccountId={selectedFolderAccountId}
                   selectedFolder={selectedFolder}
                   onSelectFolder={(folder, accountId) => {
                     if (searchQuery) handleSearch(null);

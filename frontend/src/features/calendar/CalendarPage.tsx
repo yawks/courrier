@@ -2,7 +2,7 @@ import { eventMarkers } from './utils/eventOptions';
 import '@toast-ui/calendar/dist/toastui-calendar.min.css';
 
 import { CalendarEvent } from '../../shared/types';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
@@ -19,7 +19,7 @@ import { canEditCalDavTask } from './utils/caldavTaskApi';
 import RecurringChoiceModal from './components/RecurringChoiceModal';
 import Sidebar from './components/Sidebar';
 import { useCalendarLogic } from './hooks/useCalendarLogic';
-import { UNTAGGED_HIGHLIGHT, formatDateLabel, DARK_THEME, LIGHT_THEME, toTUIEvents, escapeCalendarText, getViewRange, formatTime } from './utils/calendarUtils';
+import { UNTAGGED_HIGHLIGHT, formatDateLabel, CALENDAR_THEME, toTUIEvents, escapeCalendarText, getViewRange, formatTime } from './utils/calendarUtils';
 
 import { isCalendarWritable, visibleSharedAttendees } from './utils/sharedCalendars';
 
@@ -327,7 +327,8 @@ export default function CalendarPage() {
   };
 
   return (
-    <div className={`app calendar-app ${theme === 'dark' ? 'dark-theme' : ''}`}>
+    <div className={`app calendar-app${sidebarCollapsed ? ' calendar-app--sidebar-collapsed' : ''} ${theme === 'dark' ? 'dark-theme' : ''}`}
+      style={{ '--calendar-sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
       <AppHeader
         view={view}
         onViewChange={handleViewChange}
@@ -420,7 +421,7 @@ export default function CalendarPage() {
             view={tuiView}
             calendars={tuiCalendars}
             events={tuiEvents}
-            theme={theme === 'dark' ? DARK_THEME : LIGHT_THEME}
+            theme={CALENDAR_THEME}
             onClickEvent={handleClickCalendarEvent}
             onSelectDateTime={({ start, end }: any) => {
                const toISO = (d: unknown) => {

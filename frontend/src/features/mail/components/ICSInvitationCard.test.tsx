@@ -9,7 +9,7 @@ const fixtures = vi.hoisted(() => ({ calendars: [] as CalendarConfig[], events: 
 vi.mock('../../calendar/store/CalendarStore', () => ({ useCalendars: () => ({ calendars: fixtures.calendars }) }));
 vi.mock('../../../shared/store/GoogleAuthStore', () => ({ useGoogleAuth: () => ({ getValidToken: vi.fn().mockResolvedValue('token') }) }));
 vi.mock('../../../shared/store/ExchangeAuthStore', () => ({ useExchangeAuth: () => ({ accounts: [{ id: 'account', email: 'me@example.test', displayName: 'Me' }], getValidToken: vi.fn().mockResolvedValue('token') }) }));
-vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn(), refetchQueries: fixtures.refetch, getQueryData: () => fixtures.queryData }) }));
+vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn(), cancelQueries: vi.fn(), setQueryData: vi.fn(), refetchQueries: fixtures.refetch, getQueryData: () => fixtures.queryData }) }));
 vi.mock('../../calendar/hooks/useGoogleEvents', () => ({ useGoogleEvents: (calendars: CalendarConfig[]) => { fixtures.google(calendars); return { events: fixtures.events.filter(e => calendars.some(c => c.id === e.calendarId && c.type === 'google')), refresh: vi.fn() }; }, patchGoogleCachedRsvp: vi.fn() }));
 vi.mock('../../calendar/hooks/useNextcloudEvents', () => ({ useNextcloudEvents: (calendars: CalendarConfig[]) => { fixtures.nextcloud(calendars); return { events: fixtures.events.filter(e => calendars.some(c => c.id === e.calendarId && c.type === 'nextcloud')), refresh: fixtures.ncRefresh }; }, patchNextcloudCachedRsvp: vi.fn() }));
 vi.mock('../../calendar/hooks/useCalendarQueries', () => ({ CALENDAR_KEYS: { events: vi.fn() }, useCalendarEvents: (calendars: CalendarConfig[]) => { fixtures.exchange(calendars); return { events: fixtures.events.filter(e => calendars.some(c => c.id === e.calendarId && c.type === 'exchange')) }; } }));
@@ -24,6 +24,7 @@ import { updateEvent, respondToGoogleEvent } from '../../calendar/utils/googleCa
 import { updateNextcloudEvent, respondToNextcloudEvent } from '../../calendar/utils/nextcloudCalendarApi';
 import { exchangeCalendarApi } from '../../../shared/api/exchangeCalendarApi';
 import { ICSInvitationCard } from './ICSInvitationCard';
+import { usePendingInvitationReplies } from '../../calendar/hooks/useInvitationRsvp';
 import '../../../i18n';
 
 it.each(['google', 'exchange', 'nextcloud'] as const)('previews a moved REQUEST once, pending a new response on %s', async type => {
@@ -63,12 +64,22 @@ it.each(['google', 'exchange', 'nextcloud'] as const)('restores the pending upda
   fixtures.calendars = [{ id: type, type, name: type, ownerEmail: 'me@example.test', googleAccountId: 'account', exchangeAccountId: 'account' } as CalendarConfig];
   fixtures.events = [{ id: 'original', sourceId: 'original|key', icalUid: 'meeting', calendarId: type, title: 'Meeting', start: '2026-10-23T08:00:00Z', end: '2026-10-23T09:00:00Z', isAllday: false, category: 'time', selfRsvpStatus: 'ACCEPTED' }];
   const respond = type === 'google' ? respondToGoogleEvent : type === 'nextcloud' ? respondToNextcloudEvent : exchangeCalendarApi.respond;
-  vi.mocked(respond).mockRejectedValueOnce(new Error('Network failure'));
+  let reject!: (error: Error) => void;
+  vi.mocked(respond).mockImplementationOnce(() => new Promise<void>((_, no) => { reject = no; }));
+  function CalendarObserver() {
+    const events = usePendingInvitationReplies(fixtures.events);
+    return <output data-calendar-status={events[0].selfRsvpStatus} />;
+  }
   const text = 'BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:meeting\r\nSUMMARY:Meeting\r\nDTSTART:20261023T100000Z\r\nDTEND:20261023T110000Z\r\nEND:VEVENT\r\nEND:VCALENDAR';
   const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
   try {
-    await act(async () => root.render(<ICSInvitationCard source={{ kind: 'text', icsText: text }} />));
-    await act(async () => host.querySelector<HTMLButtonElement>('.ics-btn--accept')!.click());
+    await act(async () => root.render(<><ICSInvitationCard source={{ kind: 'text', icsText: text }} /><CalendarObserver /></>));
+    const button = host.querySelector<HTMLButtonElement>('.ics-btn--tentative')!;
+    await act(async () => { button.click(); button.click(); });
+    expect(host.querySelector('output')?.dataset.calendarStatus).toBe('TENTATIVE');
+    expect(host.querySelector('.ics-card__feedback--success')).toBeNull();
+    await act(async () => reject(new Error('Network failure')));
+    expect(host.querySelector('output')?.dataset.calendarStatus).toBe('ACCEPTED');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Network failure');
     expect(fixtures.timeline.mock.calls.at(-1)![0].events).toEqual([expect.objectContaining({ id: 'original', start: '2026-10-23T10:00:00.000Z', selfRsvpStatus: 'NEEDS-ACTION' })]);
   } finally { await act(async () => root.unmount()); host.remove(); }

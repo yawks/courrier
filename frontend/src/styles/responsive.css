@@ -224,13 +224,13 @@
     flex-wrap: nowrap;
     gap: 2px;
   }
-  .app-mobile-header > .app-mobile-header__sidebar { order: 0; flex: 0 0 44px; width: 44px; min-width: 44px; padding: 0; }
-  .app-mobile-header > .app-view-menu {
+  :is(.app-mobile-header, .calendar-header-source) > .app-mobile-header__sidebar { order: 0; flex: 0 0 44px; width: 44px; min-width: 44px; padding: 0; }
+  :is(.app-mobile-header, .calendar-header-source) > .app-view-menu {
     order: 1;
     flex: 0 1 auto;
     min-width: 0;
   }
-  .app-mobile-header > .app-view-menu .app-view-menu__trigger {
+  :is(.app-mobile-header, .calendar-header-source) > .app-view-menu .app-view-menu__trigger {
     width: fit-content;
     max-width: 100%;
     min-width: 0;
@@ -239,7 +239,7 @@
     padding-inline: 8px;
     color: var(--text-muted);
   }
-  .app-mobile-header > .app-view-menu .app-view-menu__trigger span {
+  :is(.app-mobile-header, .calendar-header-source) > .app-view-menu .app-view-menu__trigger span {
     min-width: 0;
     overflow: hidden;
     color: var(--app-shell-text, var(--text));
@@ -248,7 +248,7 @@
   }
   .app-mobile-header > .app-view-menu .app-view-menu__chevron { display: block; }
   .app-mobile-header > .app-mobile-header__spacer { display: block; order: 2; flex: 1 1 auto; min-width: 0; }
-  .app-mobile-header > .mail-view-stats { order: 2; flex: 0 0 44px; min-height: 44px; }
+  :is(.app-mobile-header, .calendar-header-source) > .app-view-stats { order: 2; flex: 0 0 44px; min-height: 44px; }
   .app-mobile-header > .app-mobile-header__search { order: 3; flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; }
   .app-mobile-header > .app-mobile-header__sync { order: 4; flex: 0 0 44px; width: 44px; min-width: 44px; padding: 0; }
   .app-mobile-header > .app-mobile-header__more {
@@ -294,6 +294,11 @@
     text-decoration: none;
   }
   .calendar-mobile-more-menu__content .mail-actions-menu__item span { flex: 1; }
+  .calendar-mobile-more-menu__content .calendar-narrow-refresh { display: none; }
+  @media (max-width: 380px) {
+    .calendar-app > .app-mobile-header > .app-mobile-header__sync { display: none; }
+    .calendar-mobile-more-menu__content .calendar-narrow-refresh { display: flex; }
+  }
   .calendar-mobile-more-menu__content .mail-actions-menu__item:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: -2px;
@@ -307,6 +312,7 @@
   .calendar-mobile-more-menu__separator { border-top: 1px solid var(--border); }
   .btn-search-label, .btn-search-kbd, .event-filters, .view-switcher { display: none; }
   .btn-search { width: 44px; min-width: 44px; height: 44px; justify-content: center; padding: 0; }
+  .btn-search .mail-search-bar__icon { width: 20px; height: 20px; }
   .btn-today {
     display: grid;
     width: 44px;

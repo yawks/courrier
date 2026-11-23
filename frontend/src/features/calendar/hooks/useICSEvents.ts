@@ -3,12 +3,8 @@ import { CalendarConfig, CalendarEvent } from '../../../shared/types';
 import { synchronizeIcsCalendar } from '../utils/icsCalendarSync';
 import { cacheGetStale, cacheSet, cacheIsFresh } from '../utils/eventCache';
 
+import { icsDisplayKey as cacheKey } from '../utils/calendarDisplayCache';
 const CACHE_TTL = 30 * 60 * 1000; // 30 min
-const CACHE_VERSION = 'v3';
-
-function cacheKey(calId: string, ownerEmail?: string) {
-  return `ics-events:${CACHE_VERSION}:${calId}:${ownerEmail ?? ''}`;
-}
 
 export function useICSEvents(calendars: CalendarConfig[], onLoaded?: (id: string, events: CalendarEvent[]) => void) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);

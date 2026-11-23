@@ -960,25 +960,17 @@
 /* Week view header: no heavy top border, light gray background */
 .toastui-calendar-day-name-container {
   border-top: none !important;
-  background: #f1f3f4 !important;
-}
-
-[data-theme="dark"] .toastui-calendar-day-name-container {
-  background: #111315 !important;
+  background: var(--calendar-band, var(--bg-hover)) !important;
 }
 
 /* Time column: light gray background */
 .toastui-calendar-timegrid-time-column {
-  background: #f1f3f4 !important;
-}
-
-[data-theme="dark"] .toastui-calendar-timegrid-time-column {
-  background: #111315 !important;
+  background: var(--calendar-band, var(--bg-hover)) !important;
 }
 
 /* Time labels: smaller, lighter */
 .toastui-calendar-timegrid-time-column .toastui-calendar-timegrid-time {
-  font-size: 10px !important;
+  font-size: calc(10px * var(--font-scale, 1)) !important;
   color: var(--text-muted) !important;
 }
 

@@ -1,14 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { RecipientEntry } from '../components/RecipientInput';
 import type { MailProvider } from '../providers/MailProvider';
 import { isValidEmail } from '../utils';
 import { useCalendars } from '../../calendar/store/CalendarStore';
-import { useEWSEvents } from '../../calendar/hooks/useEWSEvents';
-import { useGoogleEvents } from '../../calendar/hooks/useGoogleEvents';
-import { useICSEvents } from '../../calendar/hooks/useICSEvents';
-import { useNextcloudEvents } from '../../calendar/hooks/useNextcloudEvents';
+import { cachedCalendarEvents } from '../../calendar/utils/calendarDisplayCache';
+import { waitForContactWork } from '../utils/contactWork';
 import { recordContactObservations, searchContactIndex, usableContactName, type ContactObservation } from '../utils/contactIndex';
 
 /**
@@ -21,78 +19,58 @@ export function useContactSuggestions(
 ): RecipientEntry[] {
   const { calendars } = useCalendars();
 
-  const icsCals = useMemo(() => calendars.filter(c => !c.type || c.type === 'ics'), [calendars]);
-  const googleCals = useMemo(() => calendars.filter(c => c.type === 'google'), [calendars]);
-  const ncCals = useMemo(() => calendars.filter(c => c.type === 'nextcloud'), [calendars]);
-  const ewsCals = useMemo(() => calendars.filter(c => c.type === 'exchange'), [calendars]);
-
-  const { events: icsEvents } = useICSEvents(icsCals);
-  const { events: googleEvents } = useGoogleEvents(googleCals);
-  const { events: ncEvents } = useNextcloudEvents(ncCals);
-  const { events: ewsEvents } = useEWSEvents(ewsCals);
   const queryClient = useQueryClient();
-  const allCalEvents = useMemo(
-    () => [...icsEvents, ...googleEvents, ...ncEvents, ...ewsEvents],
-    [icsEvents, googleEvents, ncEvents, ewsEvents],
-  );
-  const eventObservations = useMemo(() => {
-    const grouped = new Map<string, ContactObservation[]>();
-    const calendarsById = new Map(calendars.map(calendar => [calendar.id, calendar]));
-    for (const event of allCalEvents) {
-      const calendar = calendarsById.get(event.calendarId);
-      const accountId = calendar?.exchangeAccountId ?? calendar?.googleAccountId;
-      if (!accountId) continue;
-      const parsed = Date.parse(event.start);
-      if (!Number.isFinite(parsed)) continue;
-      const occurredAt = Math.floor(parsed / 1000);
-      const ownerEmail = calendar?.ownerEmail?.toLowerCase();
-      const eventId = `event:${event.calendarId}:${event.sourceId ?? event.id}:${occurredAt}`;
-      const observations = grouped.get(accountId) ?? [];
-      for (const attendee of event.attendees ?? []) {
-        if (!attendee.email || attendee.email.toLowerCase() === ownerEmail) continue;
-        observations.push({
-          email: attendee.email,
-          displayName: attendee.name !== attendee.email ? attendee.name : undefined,
-          kind: 'event',
-          occurredAt,
-          eventId,
-        });
-      }
-      grouped.set(accountId, observations);
-    }
-    return grouped;
-  }, [allCalEvents, calendars]);
+  type Frequency = { name?: string; count: number; source: RecipientEntry['source'] };
+  const [calendarContacts, setCalendarContacts] = useState<Map<string, Frequency>>(() => new Map());
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([...eventObservations].map(([accountId, observations]) =>
-      recordContactObservations(accountId, observations)
-    )).then(results => {
-      if (!cancelled && results.some(count => count > 0)) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const run = async () => {
+      const freq = new Map<string, Frequency>();
+      let inserted = 0;
+      const cutoff = Math.floor(Date.now() / 1000) - 365 * 86_400;
+      // Mail consumes the last calendar display snapshot. Opening Mail must
+      // not start a nine-year provider sync just to suggest recipients.
+      for (const cal of calendars) {
+        await waitForContactWork(signal);
+        const events = await cachedCalendarEvents(cal);
+        const account = cal.exchangeAccountId ?? cal.googleAccountId;
+        const owner = cal.ownerEmail?.toLowerCase();
+        for (let start = 0; start < events.length; start += 64) {
+          await waitForContactWork(signal);
+          const observations: ContactObservation[] = [];
+          for (const event of events.slice(start, start + 64)) {
+            const occurredAt = Math.floor(Date.parse(event.start) / 1000);
+            for (const attendee of event.attendees ?? []) {
+              if (!attendee.email || !isValidEmail(attendee.email)) continue;
+              const email = attendee.email.toLowerCase();
+              const entry = freq.get(email) ?? { count: 0, source: 'calendar' };
+              entry.count++;
+              entry.name ??= usableContactName(attendee.name, email);
+              freq.set(email, entry);
+              if (account && email !== owner && occurredAt >= cutoff) observations.push({
+                email, displayName: attendee.name, kind: 'event', occurredAt,
+                eventId: `event:${event.calendarId}:${event.sourceId ?? event.id}:${occurredAt}`,
+              });
+            }
+          }
+          if (account && observations.length) inserted += await recordContactObservations(account, observations, signal);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+      }
+      if (signal.aborted) return;
+      setCalendarContacts(freq);
+      if (inserted) {
         void queryClient.invalidateQueries({ queryKey: ['contact-index'] });
         void queryClient.invalidateQueries({ queryKey: ['contact-index-search'] });
       }
-    }).catch(error => console.error('[contact-index] unable to record event attendees', error));
-    return () => { cancelled = true; };
-  }, [eventObservations, queryClient]);
+    };
+    void run().catch(error => { if (!signal.aborted) console.error('[contact-index] unable to record event attendees', error); });
+    return () => controller.abort();
+  }, [calendars, queryClient]);
 
   return useMemo(() => {
-    const freq = new Map<string, { name?: string; count: number; source: RecipientEntry['source'] }>();
-
-    // 1. Calendar events — count occurrences for sorting by frequency
-    for (const ev of allCalEvents) {
-      for (const a of ev.attendees ?? []) {
-        if (!a.email || !isValidEmail(a.email)) continue;
-        const key = a.email.toLowerCase();
-        const existing = freq.get(key);
-        const name = a.name !== a.email ? a.name : undefined;
-        if (existing) {
-          existing.count++;
-          if (!existing.name && name) existing.name = name;
-        } else {
-          freq.set(key, { name, count: 1, source: 'calendar' });
-        }
-      }
-    }
+    const freq = new Map(calendarContacts);
 
     // 2. Mail contacts — add those not already present, with count 0
     for (const c of mailContacts) {
@@ -100,11 +78,9 @@ export function useContactSuggestions(
       const key = c.email.toLowerCase();
       const existing = freq.get(key);
       if (existing) {
-        existing.count++;
-        if (!existing.name && c.name) existing.name = c.name;
         // A direct mail relationship is more useful provenance than merely
         // co-attending a calendar event.
-        existing.source = 'mail';
+        freq.set(key, { ...existing, count: existing.count + 1, name: existing.name ?? c.name, source: 'mail' });
       } else {
         freq.set(key, { name: c.name, count: 1, source: 'mail' });
       }
@@ -113,7 +89,7 @@ export function useContactSuggestions(
     return Array.from(freq.entries())
       .sort((a, b) => b[1].count - a[1].count)
       .map(([email, { name, source }]) => ({ email, name, source }));
-  }, [allCalEvents, mailContacts]);
+  }, [calendarContacts, mailContacts]);
 }
 
 /**

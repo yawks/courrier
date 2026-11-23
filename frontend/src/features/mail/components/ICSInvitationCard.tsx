@@ -21,6 +21,7 @@ import { CALENDAR_KEYS, useCalendarEvents } from '../../calendar/hooks/useCalend
 import { useGoogleEvents, patchGoogleCachedRsvp } from '../../calendar/hooks/useGoogleEvents';
 import { useNextcloudEvents, patchNextcloudCachedRsvp } from '../../calendar/hooks/useNextcloudEvents';
 import { patchEWSCachedRsvp } from '../../calendar/hooks/useEWSEvents';
+import { applyInvitationReply, beginInvitationReply } from '../../calendar/hooks/useInvitationRsvp';
 import EventModal from '../../calendar/components/EventModal';
 import { DayEventsTimeline } from '../../calendar/components/DayEventsTimeline';
 import { respondToGoogleEvent, updateEvent as updateGoogleEvent, createEvent as createGoogleEvent } from '../../calendar/utils/googleCalendarApi';
@@ -723,6 +724,8 @@ export function ICSInvitationCard({
     setLoadingAction(status);
     setActionError(null);
     setActionSuccess(null);
+    let reply: ReturnType<typeof beginInvitationReply> | undefined;
+    let saved = false;
     try {
       let event = matchedInSelected;
       if (!event) {
@@ -739,19 +742,44 @@ export function ICSInvitationCard({
         event = matchEvent(icsData,
           refreshed.filter(candidate => candidate.calendarId === selectedCal.id));
       }
+      if (event) reply = beginInvitationReply(event, status);
       if (selectedCal.type === 'nextcloud' && (!event || icsData.method === 'PUBLISH')) {
         const src = sourceRef.current;
         const text = src.kind === 'text' ? src.icsText : decodeBase64Utf8(await src.getAttachmentData(src.attachment));
         await respondToNextcloudInvitation(selectedCal, text, selectedCal.ownerEmail || currentUserEmail || '', status, currentUserEmail);
       } else {
         if (!event) throw new Error(t('invitation.notInCalendar'));
-        await executeRsvp(selectedCal, event, status, getGoogleToken, getExchangeToken);
+        try {
+          await executeRsvp(selectedCal, event, status, getGoogleToken, getExchangeToken);
+        } catch (error) {
+          // The response may have been lost after the server recorded it.
+          let remote: CalendarEvent[] | undefined;
+          if (selectedCal.type === 'exchange') {
+            const key = CALENDAR_KEYS.events(selectedCal.id);
+            try {
+              await queryClient.refetchQueries({ queryKey: key, exact: true }, { throwOnError: true });
+            } catch { throw error; }
+            remote = queryClient.getQueryData<CalendarEvent[]>(key);
+          } else {
+            remote = await (selectedCal.type === 'google' ? refreshGoogleEvents : refreshNextcloudEvents)(selectedCal.id);
+          }
+          const current = matchEvent(icsData, (remote ?? []).filter(item => item.calendarId === selectedCal.id));
+          if (current?.selfRsvpStatus !== status || Date.parse(current.start) !== Date.parse(icsData.start)
+            || Date.parse(current.end) !== Date.parse(icsData.end)) throw error;
+        }
       }
+      saved = true;
+      if (reply && !reply.current()) return;
       saveStoredRsvp(icsData, selectedCal.id, status);
       // Patch the IndexedDB cache so the calendar view reflects the change
       if (event) {
         const { id: eventId, calendarId } = event;
         if (selectedCal.type === 'exchange') {
+          const target = event;
+          const key = CALENDAR_KEYS.events(calendarId);
+          await queryClient.cancelQueries({ queryKey: key, exact: true });
+          if (!reply?.current()) return;
+          queryClient.setQueryData<CalendarEvent[]>(key, events => events?.map(item => applyInvitationReply(item, { event: target, status })));
           await patchEWSCachedRsvp(calendarId, eventId, status);
         } else if (selectedCal.type === 'google') {
           await patchGoogleCachedRsvp(calendarId, eventId, status);
@@ -762,11 +790,18 @@ export function ICSInvitationCard({
       const successMsgMap: Record<string, string> = { ACCEPTED: t('invitation.acceptedSuccess'), DECLINED: t('invitation.declinedSuccess'), TENTATIVE: t('invitation.tentativeSuccess') };
       setActionSuccess(selectedCal.type === 'nextcloud' && icsData.method === 'PUBLISH'
         ? t('invitation.publishedSaved') : successMsgMap[status] ?? '');
-      if (!event) await refreshNextcloudEvents(selectedCal.id).catch(() => undefined);
+      if (!event) {
+        const refreshed = await refreshNextcloudEvents(selectedCal.id).catch(() => undefined);
+        const created = matchEvent(icsData, (refreshed ?? []).filter(item => item.calendarId === selectedCal.id));
+        if (created) beginInvitationReply(created, status).finish(true);
+      }
     } catch (e) {
-      setRsvpOverride(prevOverride); // rollback optimistic update
-      setActionError(String(e));
+      if (!saved) {
+        setRsvpOverride(prevOverride);
+        setActionError(String(e));
+      }
     } finally {
+      reply?.finish(saved);
       rsvpSaving.current = false;
       setLoadingAction(null);
     }

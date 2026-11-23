@@ -18,32 +18,76 @@ function loadSelection(): string[] {
   } catch { return []; }
 }
 
-function androidEventLocation(event: CalendarEvent): string | undefined {
+function androidEventLocation(event: CalendarEvent, plainDescription?: string): string | undefined {
   const meetingLink = /https:\/\/teams\.(?:microsoft\.com|live\.com|cloud\.microsoft)\/(?:l\/meetup-join\/|meet\/)[^\s<>"']+/i;
   const location = event.location ?? '';
   if (meetingLink.test(location)) return location;
-  const description = document.createElement('template');
-  description.innerHTML = event.description ?? '';
-  const candidates = [event.meetUrl ?? '',
-    ...Array.from(description.content.querySelectorAll('a[href]'), link => link.getAttribute('href') ?? ''),
-    description.content.textContent ?? '', event.description ?? ''];
+  // The plain-text projection already contains link destinations and decoded entities.
+  const candidates = [event.meetUrl ?? '', plainDescription ?? '', event.description ?? ''];
   const link = candidates.map(value => value.match(meetingLink)?.[0].replace(/[),.;!]+$/, '')).find(Boolean);
   return link ? [location.trim(), link].filter(Boolean).join(' — ') : event.location;
 }
 
-export function calendarSnapshots(calendars: CalendarConfig[], selected: string[], snapshots: Record<string, CalendarEvent[]>, errors: Record<string, string>): NativeCalendarSnapshot[] {
-  return calendars.filter(cal => selected.includes(cal.id)).map(cal => ({
-    id: cal.id, name: cal.name, color: cal.color, ownerEmail: cal.ownerEmail,
-    events: snapshots[cal.id] && !errors[cal.id] ? snapshots[cal.id]
-      .filter(event => !event.isCancelled)
-      .map(event => {
-        const { id, title, start, end, isAllday, description, attendees, selfRsvpStatus } = event;
-        return {
-          id, title, start, end, isAllday, location: androidEventLocation(event), description: androidCalendarDescription(description), attendees,
-          selfRsvpStatus: selfRsvpStatus ?? attendees?.find(attendee => cal.ownerEmail && attendee.email.toLowerCase() === cal.ownerEmail.toLowerCase())?.status,
-        };
-      }) : undefined,
-  }));
+type MirrorEvent = NonNullable<NativeCalendarSnapshot['events']>[number];
+type MirrorSource = Omit<NativeCalendarSnapshot, 'events'> & { rows?: CalendarEvent[] };
+
+function mirrorSources(calendars: CalendarConfig[], selected: string[], snapshots: Record<string, CalendarEvent[]>, failed: Set<string>): MirrorSource[] {
+  return calendars.filter(cal => selected.includes(cal.id)).map(({ id, name, color, ownerEmail }) =>
+    ({ id, name, color, ownerEmail, rows: failed.has(id) ? undefined : snapshots[id] }));
+}
+
+function projectEvent(event: CalendarEvent, ownerEmail?: string): MirrorEvent {
+  const { id, title, start, end, isAllday, attendees, selfRsvpStatus } = event;
+  const description = androidCalendarDescription(event.description);
+  return { id, title, start, end, isAllday, attendees, description, location: androidEventLocation(event, description),
+    selfRsvpStatus: selfRsvpStatus ?? attendees?.find(attendee => ownerEmail && attendee.email.toLowerCase() === ownerEmail.toLowerCase())?.status };
+}
+
+type EventCache = WeakMap<CalendarEvent, { owner?: string; projected: MirrorEvent }>;
+function* projectSnapshots(sources: MirrorSource[], previous: MirrorSource[], cache: EventCache) {
+  const result: NativeCalendarSnapshot[] = [];
+  for (const { rows, ...meta } of sources) {
+    const old = previous.find(source => source.id === meta.id);
+    // The native mirror needs every selected calendar ID, but omitted events
+    // preserve existing rows. [] explicitly clears a successfully loaded calendar.
+    const events = rows && (old?.rows !== rows || old.ownerEmail !== meta.ownerEmail) ? [] as MirrorEvent[] : undefined;
+    if (events && rows) {
+      for (const event of rows) {
+        if (!event.isCancelled) {
+          let hit = cache.get(event);
+          if (!hit || hit.owner !== meta.ownerEmail) {
+            hit = { owner: meta.ownerEmail, projected: projectEvent(event, meta.ownerEmail) };
+            cache.set(event, hit);
+          }
+          events.push(hit.projected);
+        }
+        yield;
+      }
+    }
+    result.push({ ...meta, events });
+  }
+  return result;
+}
+
+export function calendarSnapshots(calendars: CalendarConfig[], selected: string[], snapshots: Record<string, CalendarEvent[]>, errors: Record<string, string>) {
+  const work = projectSnapshots(mirrorSources(calendars, selected, snapshots, new Set(Object.keys(errors).filter(id => errors[id]))), [], new WeakMap());
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+}
+
+async function prepareSnapshots(sources: MirrorSource[], previous: MirrorSource[], obsolete: () => boolean, cache: EventCache) {
+  const work = projectSnapshots(sources, previous, cache);
+  let sliceStart = performance.now();
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+    if (performance.now() - sliceStart >= 8) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (obsolete()) return null;
+      sliceStart = performance.now();
+    }
+  }
 }
 
 function useAndroidCalendarData() {
@@ -76,16 +120,29 @@ function useAndroidCalendarData() {
     return () => { window.clearInterval(timer); void listener.then(handle => handle.remove()); };
   }, [hasSelection]);
 
-  // A missing snapshot never means an empty calendar; failed fetches keep the last Android copy.
-  const payload = JSON.stringify(calendarSnapshots(calendars, selected, snapshots, errors));
+  const failed = JSON.stringify(selected.filter(id => errors[id]));
+  const sources = useMemo(() => mirrorSources(calendars, selected, snapshots, new Set(JSON.parse(failed))), [calendars, selected, snapshots, failed]);
+  const published = useRef<{ sources: MirrorSource[]; retry: number }>();
+  const cache = useRef<EventCache>(new WeakMap());
+  const queue = useRef(Promise.resolve());
   useEffect(() => {
     let active = true;
-    setState('syncing');
-    void platform.publishCalendars!(JSON.parse(payload) as NativeCalendarSnapshot[]).then(() => {
+    queue.current = queue.current.then(async () => {
+      if (!active) return;
+      const last = published.current;
+      if (last?.retry === retry && sources.length === last.sources.length && sources.every((s, i) => {
+        const p = last.sources[i];
+        return s.id === p.id && s.name === p.name && s.color === p.color && s.ownerEmail === p.ownerEmail && s.rows === p.rows;
+      })) { setState('success'); return; }
+      setState('syncing');
+      const payload = await prepareSnapshots(sources, last?.sources ?? [], () => !active, cache.current);
+      if (!active || !payload) return;
+      await platform.publishCalendars!(payload);
+      published.current = { sources, retry };
       if (active) setState('success');
-    }, () => { if (active) setState('error'); });
+    }).catch(() => { published.current = undefined; if (active) setState('error'); });
     return () => { active = false; };
-  }, [payload, retry]);
+  }, [sources, retry]);
 
   const saveSelection = async (ids: string[]) => {
     if (!await platform.requestCalendarPermission!()) throw new Error('calendar_permission_denied');

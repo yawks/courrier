@@ -7,12 +7,9 @@ import { synchronizeGoogleCalendar } from '../utils/googleCalendarSync';
 import { calendarSyncCacheKey } from '../utils/calendarSync';
 import { useGoogleAuth } from '../../../shared/store/GoogleAuthStore';
 
+import { googleDisplayKey as cacheKey } from '../utils/calendarDisplayCache';
+import { useCommittedInvitationReplies, usePendingInvitationReplies } from './useInvitationRsvp';
 const CACHE_TTL = 30 * 60 * 1000; // 30 min
-const CACHE_VERSION = 'g1';
-
-function cacheKey(calId: string) {
-  return `google-events:${CACHE_VERSION}:${calId}`;
-}
 
 export function useGoogleEvents(calendars: CalendarConfig[], onLoaded?: (id: string, events: CalendarEvent[]) => void) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -24,6 +21,7 @@ export function useGoogleEvents(calendars: CalendarConfig[], onLoaded?: (id: str
   const creationVersions = useRef(new Map<string, number>());
   const calendarsRef = useRef(calendars);
   calendarsRef.current = calendars;
+  useCommittedInvitationReplies(calendarsRef, 'google', setEvents, creationVersions);
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
 
@@ -98,6 +96,7 @@ export function useGoogleEvents(calendars: CalendarConfig[], onLoaded?: (id: str
     ]);
     setErrors(newErrors);
     setLoading(false);
+    if (calendarId && newErrors[calendarId]) return;
     return results;
   }, [getValidToken]);
 
@@ -132,13 +131,13 @@ export function useGoogleEvents(calendars: CalendarConfig[], onLoaded?: (id: str
     return incoming;
   }, [getValidToken]);
 
-  return { events, loading, errors, refresh, refreshCreated };
+  return { events: usePendingInvitationReplies(events), loading, errors, refresh, refreshCreated };
 }
 
 /** Patch a single Google event's RSVP status in the IndexedDB cache. */
 export function patchGoogleCachedRsvp(calId: string, eventId: string, status: AttendeeStatus): Promise<void> {
   return Promise.all([
-    patchCachedEventRsvp(`google-events:${CACHE_VERSION}:${calId}`, eventId, status),
+    patchCachedEventRsvp(cacheKey(calId), eventId, status),
     patchCachedEventRsvp(calendarSyncCacheKey('google', calId), eventId, status),
   ]).then(() => {});
 }

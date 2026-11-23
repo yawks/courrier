@@ -1,4 +1,41 @@
 /* ── Search button (header) ──────────────────────── */
+.calendar-app {
+  --calendar-divider-width: 4px;
+  --calendar-band: color-mix(in srgb, var(--bg-hover) 60%, var(--bg));
+  background: var(--bg); color: var(--text);
+}
+.calendar-app .app-shell-header { background: var(--calendar-band); }
+.calendar-app .header-date-label { font-weight: 600; letter-spacing: -.015em; }
+.calendar-app :is(.btn-today, .view-switcher, .event-filters-toggle) {
+  border-radius: 8px; font-family: inherit;
+}
+.calendar-app :is(.btn-search, .btn-today, .view-switcher) { background: var(--bg); }
+.calendar-app :is(.btn-search, .btn-today):hover { background: var(--bg-hover); }
+.calendar-app .view-switcher button { font-family: inherit; }
+.calendar-app .view-switcher button.active {
+  background: color-mix(in srgb, var(--primary) 14%, var(--bg)); color: var(--primary);
+}
+.calendar-app .app-shell-header button:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: -2px;
+}
+.calendar-header-source { display: contents; }
+:is(.calendar-header-source, .mail-column-nav, .mail-app .app-mobile-header) :is(.app-mobile-header__sidebar, .app-view-stats) { color: var(--text); }
+.calendar-app .sidebar-resize-handle { flex: 0 0 var(--calendar-divider-width); padding: 0; border: 0; background: var(--border); cursor: col-resize; }
+@media (min-width: 701px) and (pointer: fine), (min-width: 701px) and (min-height: 601px), (min-width: 701px) and (orientation: portrait) {
+  .calendar-app .app-shell-header { padding-inline-start: 0; column-gap: 6px; }
+  .calendar-header-source {
+    display: flex; align-items: center; gap: 3px; padding-inline: 6px;
+    flex: 0 0 calc(var(--calendar-sidebar-width) + var(--calendar-divider-width) - 6px);
+    min-width: 0;
+  }
+  .calendar-header-source .app-view-menu { min-width: 0; flex-shrink: 1; }
+  .calendar-header-source .app-view-menu__trigger { max-width: 100%; }
+  .calendar-header-source .app-view-menu__trigger span { overflow: hidden; text-overflow: ellipsis; }
+  .calendar-app--sidebar-collapsed .calendar-header-source { flex-basis: auto; }
+  .calendar-app--sidebar-collapsed .app-shell-header > .header-nav { order: -1; }
+  .calendar-app .app-shell-header > .header-date-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .calendar-app .app-shell-header > .header-spacer { min-width: 0; }
+}
 .btn-today-icon { display: none; }
 .calendar-mobile-more-menu { display: none; }
 .calendar-mobile-navigation { display: none; }
@@ -76,28 +113,28 @@
 .btn-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 12px;
+  height: 42px;
+  padding: 0 16px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 10px;
   background: none;
   cursor: pointer;
   color: var(--text-muted);
-  font-size: calc(13px * var(--font-scale, 1));
+  font-family: inherit;
+  font-size: calc(14px * var(--font-scale, 1));
   transition: background 0.15s, color 0.15s, border-color 0.15s;
   white-space: nowrap;
 }
 .btn-search:hover { background: var(--bg-hover); color: var(--text); border-color: var(--text-muted); }
-.btn-search-label { font-size: calc(13px * var(--font-scale, 1)); }
+.btn-search-label { opacity: .7; }
 .btn-search-kbd {
   display: inline-flex;
   align-items: center;
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
   font-size: calc(11px * var(--font-scale, 1));
-  background: var(--bg-secondary, var(--bg-hover));
-  color: var(--text-muted);
+  font-weight: 500;
+  opacity: .4;
+  letter-spacing: .01em;
   font-family: inherit;
   line-height: 1.4;
 }
@@ -402,7 +439,7 @@
 
 .mini-cal-month {
   font-size: calc(12px * var(--font-scale, 1));
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
   text-transform: capitalize;
   flex: 1;
@@ -465,7 +502,7 @@
 
 .mini-cal-day.selected {
   background: var(--primary);
-  color: #fff;
+  color: var(--bg);
   font-weight: 600;
 }
 
@@ -481,7 +518,7 @@
   align-items: center;
   gap: 2px;
   padding: 8px 4px 4px;
-  border-radius: 4px;
+  border-radius: 8px;
 }
 
 .group-header:hover { background: var(--bg-hover); }
@@ -510,7 +547,7 @@
   font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
   flex: 1;
   overflow: hidden;

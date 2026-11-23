@@ -44,16 +44,9 @@ export function useMailFolders(accountId: string, provider: MailProvider | null)
   );
 }
 
-export function useAllAccountFolders(accounts: { id: string; provider: MailProvider | null; color?: string }[]) {
+export function useAllAccountFolders(accounts: { id: string; provider: MailProvider | null; color?: string; email: string }[]) {
   // Stable string key derived from account IDs — avoids object reference churn in dep arrays.
   const accountIds = accounts.map(a => a.id).join(',');
-  // Stable color map so allModeDynamicFolders can read colors without depending on the array ref.
-  const colorMap = useMemo(() => {
-    const m = new Map<string, string | undefined>();
-    for (const a of accounts) m.set(a.id, a.color);
-    return m;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountIds]);
 
   const results = useQueries({
     queries: accounts.map((acc) => ({
@@ -106,18 +99,16 @@ export function useAllAccountFolders(accounts: { id: string; provider: MailProvi
   [errorTimestamps]);
 
   const allModeDynamicFolders = useMemo(() => {
-    return accounts.flatMap((acc, idx) => {
-      const folders = Array.isArray(results[idx]?.data) ? results[idx].data : [];
-      const color = colorMap.get(acc.id);
+    return accounts.flatMap(acc => {
+      const folders = allAccountFolders.get(acc.id) ?? [];
       return folders
         .filter(f => {
           const normalized = DISPLAY_TO_STATIC[f.display_name.toLowerCase()] ?? f.folder_id;
           return !['inbox', 'sentitems', 'deleteditems', 'drafts', 'scheduled', 'snoozed', 'spam'].includes(normalized);
         })
-        .map(f => ({ ...f, accountId: acc.id, accountColor: color }));
+        .map(f => ({ ...f, accountId: acc.id, accountColor: acc.color, accountLabel: acc.email }));
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataTimestamps, accountIds, colorMap]);
+  }, [allAccountFolders, accounts]);
 
   return useMemo(() => ({
     allAccountFolders,
