@@ -344,6 +344,35 @@ for (const outcome of ['failure', 'undo'] as const) {
   });
 }
 
+it('continues a unified inbox at row 14 when the account reports 21 conversations', async () => {
+  const client = new QueryClient();
+  client.setQueryData(['mail', 'account', 'thread-count-v2', 'inbox'], 21);
+  const root = createRoot(document.createElement('div'));
+  let logic!: ReturnType<typeof useMailPageLogic>;
+  function Harness() { logic = useMailPageLogic(); return null; }
+  const original = f.query.data;
+  const rows = Array.from({ length: 21 }, (_, i) => ({
+    accountId: 'account', conversation_id: String(i), unread_count: Number(i >= 14),
+    to_recipients: [], cc_recipients: [],
+  }));
+  try {
+    f.query.data = rows.slice(0, 14) as never[];
+    await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+    await act(async () => logic.selectAccount(ALL_ACCOUNTS_ID));
+    expect(logic.hasMoreThreads).toBe(true);
+    await act(async () => { expect(logic.loadMoreThreads()).toBe(true); });
+    f.query.data = rows.slice(14) as never[];
+    await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+    expect(logic.threads).toHaveLength(21);
+    expect(logic.threads.filter(t => t.unread_count)).toHaveLength(7);
+    expect(logic.hasMoreThreads).toBe(false);
+  } finally {
+    f.query.data = original;
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
 for (const [before, after] of [[2, 1], [1, 2]]) {
   it(`refreshes displayed pages without replaying old pagination when unread changes from ${before} to ${after}`, async () => {
     const client = new QueryClient();

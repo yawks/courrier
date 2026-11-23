@@ -60,6 +60,7 @@ export default function MailApp() {
   const sharedDraftActiveRef = useRef(false);
   const checkedSharedDraftRef = useRef(false);
   const saveSharedDraftRef = useRef(() => {});
+  const [threadFilter, setThreadFilter] = useState<'all' | 'unread'>('all');
   const {
     t, allMailAccounts, selectedAccountId, isAllMode, selectedFolder, selectedFolderAccountId,
     threads, threadsLoading, threadsRefreshing, threadsLoadingMore, threadTotalCount, selectedThread,
@@ -81,7 +82,7 @@ export default function MailApp() {
     accountIdentities, loadMoreThreads, hasMoreThreads,
     draftConversationIds, dismissDraftForConversation,
     allProviders,
-  } = useMailPageLogic();
+  } = useMailPageLogic(threadFilter);
 
   useDockBadge(allAccountsUnreadCounts);
 
@@ -436,7 +437,6 @@ export default function MailApp() {
 
   const [statsOpen, setStatsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [threadFilter, setThreadFilter] = useState<'all' | 'unread'>('all');
 
   // Identity selection state remains local to the component for UI control
   const [selectedIdentityId, setSelectedIdentityId] = useState('');

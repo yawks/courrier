@@ -310,6 +310,7 @@ export class GmailMailProvider implements MailProvider {
   private readonly getValidToken: (id: string) => Promise<string | null>;
   private contactSearchWarmup?: Promise<void>;
   private cachedIdentities?: MailIdentity[];
+  private readonly summaries = new Map<string, { version: string; value: MailThread }>();
 
   constructor(accountId: string, getValidToken: (id: string) => Promise<string | null>, userEmail = '') {
     this.accountId = accountId;
@@ -323,7 +324,7 @@ export class GmailMailProvider implements MailProvider {
     return t;
   }
 
-  private async gFetch<T>(token: string, path: string, options?: RequestInit): Promise<T> {
+  private async gFetch<T>(token: string, path: string, options?: RequestInit, summary = false): Promise<T> {
     const url = path.startsWith('http') ? path : `https://www.googleapis.com/gmail/v1${path}`;
     const res = await gmailRequest(this.userEmail || this.accountId, url, {
       ...options,
@@ -332,10 +333,10 @@ export class GmailMailProvider implements MailProvider {
         'Content-Type': 'application/json',
         ...(options?.headers ?? {}),
       },
-    });
+    }, summary);
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new Error(`Gmail API ${res.status}: ${body.slice(0, 300)}`);
+      throw Object.assign(new Error(`Gmail API ${res.status}: ${body.slice(0, 300)}`), { status: res.status });
     }
     // 204 No Content
     if (res.status === 204) return undefined as T;
@@ -377,7 +378,11 @@ export class GmailMailProvider implements MailProvider {
     return this.listThreads(folder, maxCount, offset, true);
   }
 
-  async listThreads(folder: string, maxCount = 50, offset = 0, strict = false): Promise<MailThread[]> {
+  listUnreadInboxThreads(limit: number, offset: number) {
+    return this.listThreads('inbox', limit, offset, false, true);
+  }
+
+  async listThreads(folder: string, maxCount = 50, offset = 0, strict = false, unreadOnly = false): Promise<MailThread[]> {
     if (folder === 'scheduled') return [];
     const token = await this.token();
     const label = folderToLabel(folder === 'INBOX' ? 'inbox' : folder);
@@ -389,6 +394,8 @@ export class GmailMailProvider implements MailProvider {
     const params = new URLSearchParams({ maxResults: String(maxCount) });
     if (search) params.set('q', search);
     else if (label) params.set('labelIds', label);
+    if (label === 'TRASH' || label === 'SPAM') params.set('includeSpamTrash', 'true');
+    if (unreadOnly) params.append('labelIds', 'UNREAD');
     // Offsets belong to query keys. Polling, offline sync and unified view
     // can request the same pages concurrently or out of order. Resolve the
     // offset from IDs only; never reuse another request's mutable cursor.
@@ -405,20 +412,30 @@ export class GmailMailProvider implements MailProvider {
       params.set('pageToken', page.nextPageToken);
     }
 
-    const res = await this.gFetch<{
-      threads?: Array<{ id: string; snippet?: string }>;
-      nextPageToken?: string;
-    }>(token, `/users/me/threads?${params}`);
-
-    if (!res.threads?.length) return [];
+    // maxResults is an upper bound. A short page with a nextPageToken
+    // is not the end of the folder, even when it fits on one screen.
+    type ListedThread = Pick<GmailThread, 'id' | 'snippet' | 'historyId'>;
+    const listed: ListedThread[] = [];
+    const seenTokens = new Set<string>();
+    while (listed.length < maxCount) {
+      params.set('maxResults', String(Math.min(maxCount - listed.length, 500)));
+      const page = await this.gFetch<{ threads?: ListedThread[]; nextPageToken?: string }>(
+        token, `/users/me/threads?${params}`,
+      );
+      listed.push(...page.threads ?? []);
+      if (!page.nextPageToken) break;
+      if (seenTokens.has(page.nextPageToken)) throw new Error('Repeated Gmail page token');
+      seenTokens.add(page.nextPageToken);
+      params.set('pageToken', page.nextPageToken);
+    }
 
     // Bound pending work; gFetch also paces requests across batches and instances.
     const CONCURRENCY = 10;
     const results: (MailThread | null)[] = [];
-    for (let i = 0; i < res.threads.length; i += CONCURRENCY) {
-      const batch = res.threads.slice(i, i + CONCURRENCY);
+    for (let i = 0; i < listed.length; i += CONCURRENCY) {
+      const batch = listed.slice(i, i + CONCURRENCY);
       const batchResults = await Promise.all(
-        batch.map(t => this.fetchThreadSummary(token, t.id, t.snippet ?? '', label ?? undefined, strict))
+        batch.map(t => this.fetchThreadSummary(token, t.id, t.snippet ?? '', label ?? undefined, strict, t.historyId))
       );
       results.push(...batchResults);
     }
@@ -428,6 +445,10 @@ export class GmailMailProvider implements MailProvider {
   async getThreadCount(folder: string): Promise<number> {
     const token = await this.token();
     const label = folderToLabel(folder);
+    if (label === 'TRASH' || label === 'SPAM') {
+      const detail = await this.gFetch<{ threadsTotal: number }>(token, `/users/me/labels/${label}?fields=threadsTotal`);
+      return detail.threadsTotal;
+    }
     if (!label) return 0;
     const params = folder === 'snoozed'
       ? new URLSearchParams({ q: 'is:snoozed', maxResults: '500' })
@@ -453,13 +474,17 @@ export class GmailMailProvider implements MailProvider {
     snippet: string,
     folderLabel?: string,
     strict = false,
+    version?: string,
   ): Promise<MailThread | null> {
+    const key = `${folderLabel ?? ''}:${threadId}`;
+    const cached = this.summaries.get(key);
+    if (version && cached?.version === version) return { ...cached.value };
     try {
       const thread = await this.gFetch<GmailThread>(
         token,
         `/users/me/threads/${threadId}?format=metadata` +
           `&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date` +
-          `&metadataHeaders=To&metadataHeaders=Cc`,
+          `&metadataHeaders=To&metadataHeaders=Cc`, undefined, true,
       );
 
       const messages = thread.messages ?? [];
@@ -506,10 +531,10 @@ export class GmailMailProvider implements MailProvider {
           return acc;
         }, []);
 
-      return {
+      const value: MailThread = {
         conversation_id: threadId,
         topic: subject,
-        snippet,
+        snippet: snippet || last.snippet || '',
         last_delivery_time: lastDate,
         message_count: messages.length,
         unread_count: unreadCount,
@@ -520,9 +545,17 @@ export class GmailMailProvider implements MailProvider {
         cc_recipients: parseAddressList(fh(recipientSource, 'Cc')),
         unique_senders,
       };
+      if (version && thread.historyId === version) {
+        this.summaries.delete(key);
+        if (this.summaries.size >= 250) this.summaries.delete(this.summaries.keys().next().value!);
+        this.summaries.set(key, { version, value });
+      }
+      return { ...value };
     } catch (error) {
-      if (strict) throw error;
-      return null;
+      // A conversation can disappear between list and get. Other failures
+      // must not turn an incomplete page into a successful (short) last page.
+      if (!strict && (error as { status?: number })?.status === 404) return null;
+      throw error;
     }
   }
 

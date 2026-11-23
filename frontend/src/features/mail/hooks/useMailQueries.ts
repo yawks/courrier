@@ -119,22 +119,30 @@ export function useAllAccountFolders(accounts: { id: string; provider: MailProvi
   }), [allAccountFolders, mergedCounts, errors, allModeDynamicFolders, isLoading]);
 }
 
-export function useMailThreads(accountId: string, folder: Folder, provider: MailProvider | null, limit = 50, offset = 0) {
-  const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: [...MAIL_KEYS.threads(accountId, folder), limit, offset],
+function threadPage(accountId: string, folder: Folder, provider: MailProvider | null, limit: number, offset: number, unreadInbox: boolean) {
+  const filtered = unreadInbox && folder === 'inbox' && !!provider?.listUnreadInboxThreads;
+  return {
+    queryKey: [...MAIL_KEYS.threads(accountId, folder), limit, offset, ...(filtered ? ['unread'] : [])],
     queryFn: async () => {
       if (!provider) throw new Error('No provider');
       let threads: MailThread[];
       try {
-        threads = await provider.listThreads(folder, limit, offset);
+        threads = filtered ? await provider.listUnreadInboxThreads!(limit, offset) : await provider.listThreads(folder, limit, offset);
       } catch (error) {
+        if (filtered && navigator.onLine !== false) throw error;
         const fallback = folder === 'inbox' ? await getOfflineInboxThreads(accountId) : null;
         if (!fallback) throw error;
-        threads = fallback.slice(offset, offset + limit);
+        threads = (filtered ? fallback.filter(t => t.unread_count > 0) : fallback).slice(offset, offset + limit);
       }
-      if (folder === 'sentitems') return threads.map(t => ({ ...t, unread_count: 0 }));
       return threads;
     },
+  };
+}
+
+export function useMailThreads(accountId: string, folder: Folder, provider: MailProvider | null, limit = 50, offset = 0, unreadInbox = false) {
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
+    ...threadPage(accountId, folder, provider, limit, offset, unreadInbox),
+    select: folder === 'sentitems' ? hideSentUnread : undefined,
     enabled: !!provider,
     refetchOnMount: platform.isNativeAndroid ? 'always' : true,
     refetchInterval: 60 * 1000,
@@ -148,24 +156,14 @@ export function useMailThreads(accountId: string, folder: Folder, provider: Mail
   );
 }
 
-export function useAllAccountThreads(folder: Folder, accounts: { id: string; provider: MailProvider | null; label: string; color?: string }[], limit = 50, offset = 0, enabled = true) {
+function hideSentUnread(threads: MailThread[]) {
+  return threads.map(thread => ({ ...thread, unread_count: 0 }));
+}
+
+export function useAllAccountThreads(folder: Folder, accounts: { id: string; provider: MailProvider | null; label: string; color?: string }[], limit = 50, offset = 0, enabled = true, unreadInbox = false) {
   const results = useQueries({
     queries: accounts.map((acc) => ({
-      queryKey: [...MAIL_KEYS.threads(acc.id, folder), limit, offset],
-      queryFn: async () => {
-        if (!acc.provider) throw new Error('No provider');
-        let threads: MailThread[];
-        try {
-          threads = await acc.provider.listThreads(folder, limit, offset);
-        } catch (error) {
-          const fallback = folder === 'inbox' ? await getOfflineInboxThreads(acc.id) : null;
-          if (!fallback) throw error;
-          threads = fallback.slice(offset, offset + limit);
-        }
-        // Keep the shared per-account cache provider-shaped. Unified-view
-        // presentation metadata is added below whenever the cache is read.
-        return threads;
-      },
+      ...threadPage(acc.id, folder, acc.provider, limit, offset, unreadInbox),
       enabled: enabled && !!acc.provider,
       refetchOnMount: platform.isNativeAndroid ? 'always' : true,
       refetchInterval: 60 * 1000,
@@ -194,7 +192,7 @@ export function useAllAccountThreads(folder: Folder, accounts: { id: string; pro
       })
       .sort((a, b) => new Date(b.last_delivery_time).getTime() - new Date(a.last_delivery_time).getTime());
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataTimestamps, accounts, folder]);
+  }, [dataTimestamps, accounts, folder, unreadInbox, offset]);
 
   const errors = useMemo(() =>
     results.flatMap((r, index) => r.error ? [{ accountId: accounts[index].id, error: r.error as Error }] : []),

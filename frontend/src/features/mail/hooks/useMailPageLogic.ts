@@ -35,7 +35,7 @@ function deduplicateThreads(threads: MailThread[]): MailThread[] {
   });
 }
 
-export function useMailPageLogic() {
+export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { allMailAccounts, allProviders } = useMailProviders();
@@ -64,8 +64,9 @@ export function useMailPageLogic() {
   const [composingAccountId, setComposingAccountId] = useState<string>(() => allMailAccounts[0]?.id ?? '');
 
   // --- STATE ---
-  const THREAD_PAGE_SIZE = 50;
   const [threadOffset, setThreadOffset] = useState(0);
+  // Render a screenful before hydrating the rest of a large trash folder.
+  const THREAD_PAGE_SIZE = selectedFolder === 'deleteditems' && threadOffset === 0 ? 12 : 50;
   const [stableThreads, setStableThreads] = useState<MailThread[]>([]);
   const [searchQuery, setSearchQuery] = useState<MailSearchQuery | null>(null);
 
@@ -101,8 +102,9 @@ export function useMailPageLogic() {
       : allAccountInfo;
   }, [allAccountInfo, allFoldersQuery.allAccountFolders, selectedFolder, selectedFolderAccountId]);
 
-  const threadsQuery = useMailThreads(selectedAccountId, selectedFolder, provider, THREAD_PAGE_SIZE, threadOffset);
-  const allThreadsQuery = useAllAccountThreads(selectedFolder, unifiedFolderAccounts, THREAD_PAGE_SIZE, threadOffset, isAllMode);
+  const unreadInbox = threadFilter === 'unread' && selectedFolder === 'inbox' && !searchQuery;
+  const threadsQuery = useMailThreads(selectedAccountId, selectedFolder, provider, THREAD_PAGE_SIZE, threadOffset, unreadInbox);
+  const allThreadsQuery = useAllAccountThreads(selectedFolder, unifiedFolderAccounts, THREAD_PAGE_SIZE, threadOffset, isAllMode, unreadInbox);
   const allThreadCountQueries = useQueries({
     queries: unifiedFolderAccounts.map(account => ({
       queryKey: ['mail', account.id, 'thread-count-v2', selectedFolder],
@@ -157,15 +159,21 @@ export function useMailPageLogic() {
   // collapses messages belonging to the same thread (50 requested rows may
   // become 39 conversations). Prefer the authoritative folder total whenever
   // the provider exposes it; keep the page-size heuristic only as a fallback.
-  const hasMoreThreads = isAllMode
-    ? unifiedFolderAccounts.some((account, index) => {
+  const pageAdvance = (size: number, total: number | undefined, kind?: string) => {
+    const consumed = kind === 'jmap' ? THREAD_PAGE_SIZE : size;
+    return size > 0 && (total === undefined ? size >= THREAD_PAGE_SIZE : threadOffset + consumed < total)
+      ? consumed : 0;
+  };
+  const advances = isAllMode
+    ? unifiedFolderAccounts.map((account, index) => {
       const size = rawThreads.filter(thread => thread.accountId === account.id).length;
-      const total = allThreadCountQueries[index]?.data;
-      return size > 0 && (total === undefined ? size >= THREAD_PAGE_SIZE : threadOffset + THREAD_PAGE_SIZE < total);
+      return pageAdvance(size, unreadInbox && account.provider?.listUnreadInboxThreads ? undefined : allThreadCountQueries[index]?.data, account.provider?.providerType);
     })
-    : rawThreads.length > 0 && (threadTotalCount === undefined
-      ? rawThreads.length >= THREAD_PAGE_SIZE
-      : threadOffset + (provider?.providerType === 'jmap' ? THREAD_PAGE_SIZE : rawThreads.length) < threadTotalCount);
+    : [pageAdvance(rawThreads.length, unreadInbox && provider?.listUnreadInboxThreads ? undefined : threadTotalCount, provider?.providerType)];
+  // Unified queries share an offset. Overlap (deduplicated below) is safe;
+  // advancing beyond the shortest unfinished account page would skip mail.
+  const nextAdvance = Math.min(...advances.filter(value => value > 0));
+  const hasMoreThreads = Number.isFinite(nextAdvance);
   const threadsLoadingMore = threadsFetching && threadOffset > 0;
   // A persisted empty array counts as "data" for React Query, so isLoading is
   // false even while the first real network request is running. Treat that
@@ -208,7 +216,7 @@ export function useMailPageLogic() {
     setStableThreads(deduplicateThreads(rawThreadsRef.current));
     setThreadOffset(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedAccountId, selectedFolder, searchQuery]);
+  }, [selectedAccountId, selectedFolder, searchQuery, unreadInbox]);
 
   useEffect(() => {
     // Mounting after vault unlock can already have selected the notification in a layout effect.
@@ -784,16 +792,9 @@ export function useMailPageLogic() {
 
   const loadMoreThreads = useCallback(() => {
     if (threadsFetching || !hasMoreThreads) return false;
-    // JMAP offsets address the collapsed Email/query result, whose page has
-    // THREAD_PAGE_SIZE positions even if Email/get resolves fewer objects.
-    // Other single-account providers paginate their returned rows directly.
-    const consumedRows = isAllMode || provider?.providerType === 'jmap'
-      ? THREAD_PAGE_SIZE
-      : rawThreads.length;
-    if (consumedRows === 0) return false;
-    setThreadOffset(prev => prev + consumedRows);
+    setThreadOffset(prev => prev + nextAdvance);
     return true;
-  }, [threadsFetching, hasMoreThreads, isAllMode, provider?.providerType, rawThreads.length]);
+  }, [threadsFetching, hasMoreThreads, nextAdvance]);
 
   const markRead = useCallback((msgs: MailMessage[]) => {
     if (!selectedThread) return;

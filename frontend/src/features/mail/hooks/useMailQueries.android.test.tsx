@@ -29,6 +29,29 @@ it.each([false, true])('refreshes a fresh cached Android inbox on mount (unified
   }
 });
 
+it.each([false, true])('retrieves unread Inbox rows independently of a fresh read-only first page (unified: %s)', async unified => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const client = new QueryClient();
+  const key = [...MAIL_KEYS.threads('account', 'inbox'), 50, 0];
+  const read = [{ conversation_id: 'read', unread_count: 0 }];
+  client.setQueryData(key, read);
+  const unread = Array.from({ length: 7 }, (_, i) => ({ conversation_id: `unread-${i}`, unread_count: 1 }));
+  const provider = { listUnreadInboxThreads: vi.fn().mockResolvedValue(unread), listThreads: vi.fn() } as unknown as MailProvider;
+  function Single() { useMailThreads('account', 'inbox', provider, 50, 0, true); return null; }
+  function Unified() { useAllAccountThreads('inbox', [{ id: 'account', provider, label: 'Account' }], 50, 0, true, true); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>{unified ? <Unified /> : <Single />}</QueryClientProvider>));
+    expect(provider.listUnreadInboxThreads).toHaveBeenCalledWith(50, 0);
+    expect(provider.listThreads).not.toHaveBeenCalled();
+    expect(client.getQueryData([...key, 'unread'])).toEqual(unread);
+    expect(client.getQueryData(key)).toEqual(read);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
 it.each(['ews', 'gmail', 'imap', 'jmap'])('loads the inbox and notification conversation despite a stale offline WebView (%s)', async providerType => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

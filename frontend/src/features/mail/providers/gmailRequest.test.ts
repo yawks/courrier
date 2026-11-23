@@ -7,6 +7,39 @@ afterEach(() => {
 });
 
 describe('Gmail quota pacing', () => {
+  it('overlaps up to four slow summary reads, spacing their starts', async () => {
+    vi.useFakeTimers();
+    const finish: (() => void)[] = [];
+    const fetch = vi.fn(() => new Promise<Response>(resolve => finish.push(() => resolve(new Response('{}')))));
+    vi.stubGlobal('fetch', fetch);
+    const work = Array.from({ length: 5 }, (_, i) => gmailRequest('slow-trash', `/threads/${i}`, {}, true));
+    await vi.advanceTimersByTimeAsync(99);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(401);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    finish.shift()!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    finish.forEach(done => done());
+    await Promise.all(work);
+  });
+
+  it('opens a message before pending list summaries without bypassing account pacing', async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    const work = [
+      gmailRequest('opening', '/first', {}, true),
+      gmailRequest('opening', '/second', {}, true),
+      gmailRequest('opening', '/detail', {}),
+    ];
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/first', '/detail']);
+    await vi.advanceTimersByTimeAsync(100);
+    await Promise.all(work);
+    expect(fetch.mock.calls[2][0]).toBe('/second');
+  });
+
   it('spaces concurrent requests for the same account', async () => {
     vi.useFakeTimers();
     const fetch = vi.fn().mockResolvedValue(new Response('{}'));
