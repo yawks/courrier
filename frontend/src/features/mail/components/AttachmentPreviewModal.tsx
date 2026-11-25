@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { OfficeAttachmentPreview } from './OfficeAttachmentPreview';
+import { TextAttachmentPreview } from './TextAttachmentPreview';
+import { textAttachmentLanguage } from '../utils/textAttachment';
 import { getOfficeFormat } from '../utils/officeAttachment';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MailAttachment } from '../types';
@@ -106,9 +108,10 @@ export function AttachmentPreviewModal({ attachment, loading, data, onClose, loa
   }, [attachment, onDownload]);
   const officeFormat = getOfficeFormat(attachment.name, attachment.content_type);
   const isImage = attachment.content_type.startsWith('image/');
+  const language = !officeFormat && textAttachmentLanguage(attachment.name, attachment.content_type);
   const isPdf = attachment.content_type.includes('pdf') || attachment.name.toLowerCase().endsWith('.pdf');
   const previewBytes = useMemo(() => {
-    if (!data) return null;
+    if (data === null) return null;
     const compact = data.replaceAll(/\s/g, '');
     const binary = atob(compact);
     const bytes = new Uint8Array(binary.length);
@@ -116,11 +119,11 @@ export function AttachmentPreviewModal({ attachment, loading, data, onClose, loa
     return bytes;
   }, [data]);
   const previewUrl = useMemo(() => {
-    if (!previewBytes || isPdf) return null;
+    if (!previewBytes || !isImage || isPdf) return null;
     return URL.createObjectURL(new Blob([previewBytes], {
       type: attachment.content_type,
     }));
-  }, [attachment.content_type, isPdf, previewBytes]);
+  }, [attachment.content_type, isImage, isPdf, previewBytes]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -175,6 +178,7 @@ export function AttachmentPreviewModal({ attachment, loading, data, onClose, loa
           <button type="button" className="btn-ghost" aria-label={t('mail.office.zoomIn')} title={t('mail.office.zoomIn')} disabled={loading || !previewBytes || pdfZoom >= 300} onClick={() => setPdfZoom(value => Math.min(300, value + 25))}><ZoomIn size={16} /></button>
         </div>}
         <div className="mail-preview-modal__body">
+          {!loading && previewBytes && language && <TextAttachmentPreview bytes={previewBytes} language={language} contentType={attachment.content_type} name={attachment.name} />}
           {officeFormat && loadOffice && <OfficeAttachmentPreview format={officeFormat} load={loadOffice} />}
           {loading && (
             <div className="mail-preview-modal__loading">

@@ -46,6 +46,9 @@ it.each([
   ['photo.png', 'image/png'],
   ['document.pdf', 'application/pdf'],
   ['DOCUMENT.PDF', 'application/octet-stream'],
+  ['notes.txt', 'application/octet-stream'],
+  ['README.MD', 'text/plain'],
+  ['main.ts', 'application/octet-stream'],
 ])('previews %s using the local attachment without removing it', async (name, type) => {
   const attachment = file(name, type);
   await render([attachment]);

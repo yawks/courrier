@@ -42,6 +42,26 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it('decodes plain text using the declared charset, including an empty attachment', async () => {
+  const txt = { ...attachment, name: 'notes.txt', content_type: 'text/plain; charset=iso-8859-1' };
+  await render({ attachment: txt, data: btoa('café\n<note>') });
+  expect(document.querySelector('pre')?.textContent).toBe('café\n<note>');
+  expect(document.querySelector('note')).toBeNull();
+  await render({ attachment: txt, data: '' });
+  expect(document.querySelector('pre')?.textContent).toBe('');
+});
+
+it.each([
+  ['README.MD', '# Title\n<img src=x>'],
+  ['example.ts', 'const tag = "<img src=x>";'],
+])('highlights %s while keeping embedded markup inert', async (name, source) => {
+  await render({ attachment: { ...attachment, name, content_type: 'application/octet-stream' }, data: btoa(source) });
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(document.querySelector('pre span[class^="hljs-"]')).not.toBeNull();
+  expect(document.querySelector('pre')?.textContent).toBe(source);
+  expect(document.querySelector('pre img')).toBeNull();
+});
+
 it('changes actual PDF canvas dimensions, enforces bounds and resets for another attachment', async () => {
   await render();
   expect(document.querySelector('iframe')).toBeNull();

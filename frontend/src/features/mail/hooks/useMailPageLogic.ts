@@ -1,3 +1,4 @@
+import { supportsInlinePreview } from '../utils/textAttachment';
 import { getOfficeFormat, officeAttachmentBytes, OFFICE_PREVIEW_MAX_BYTES } from '../utils/officeAttachment';
 import { useCallback, useEffect, useMemo, useRef, useState, MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -1197,8 +1198,8 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
       });
       return;
     }
-    const canPreviewInApp = att.content_type.startsWith('image/') || att.content_type.includes('pdf');
-    if (att.local_data && canPreviewInApp) {
+    const canPreviewInApp = supportsInlinePreview(att.name, att.content_type);
+    if (att.local_data != null && canPreviewInApp) {
       setAttachmentPreview({ attachment: att, loading: false, data: att.local_data });
       return;
     }

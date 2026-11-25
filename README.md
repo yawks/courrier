@@ -27,6 +27,8 @@ In **Settings → Sources**, choose a sidebar icon for each mail account, import
 
 Mail search accepts **has:attachment**, suggested when typing **has**, to find messages with attached files in Gmail, Exchange/EWS, JMAP and IMAP. IMAP searches the selected folder (Inbox by default); its other structured search filters remain unsupported. CalDAV/Nextcloud provides calendars, not email search.
 
+Text attachments can be read directly in received messages and in the composer. Markdown and common source files open as syntax-highlighted source.
+
 ## Event availability and privacy
 
 When creating or editing an event, each guest has a **Required / Optional** button to change their participation role. Google Calendar, Exchange/EWS, and CalDAV/Nextcloud save this role and display it in event details. ICS subscriptions display received roles read-only; IMAP/SMTP and JMAP do not provide calendars in Courrier.

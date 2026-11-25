@@ -4,6 +4,7 @@ import { ComposerAttachment } from '../providers/MailProvider';
 import { FileTypeIcon, formatSize } from '../utils';
 import { useTranslation } from 'react-i18next';
 import { AttachmentPreviewModal } from './AttachmentPreviewModal';
+import { supportsInlinePreview } from '../utils/textAttachment';
 import { getOfficeFormat, OFFICE_PREVIEW_MAX_BYTES, officeAttachmentBytes } from '../utils/officeAttachment';
 
 export interface ComposerAttachmentPanelProps {
@@ -46,7 +47,7 @@ export function ComposerAttachmentPanel({ attachments, onRemove }: ComposerAttac
               <span className="mail-view-att-card__size">{formatSize(att.size)}</span>
             </div>
             <div className="mail-view-att-card__actions">
-              {(att.contentType.startsWith('image/') || att.contentType.includes('pdf') || att.name.toLowerCase().endsWith('.pdf') || getOfficeFormat(att.name, att.contentType)) && (
+              {(supportsInlinePreview(att.name, att.contentType) || getOfficeFormat(att.name, att.contentType)) && (
                 <button type="button" className="mail-view-att-card__btn" onClick={() => setPreview(att)} title={t('mail.attachment.preview')} aria-label={t('mail.attachment.preview')}>
                   <Eye size={14} />
                   <span className="mail-view-att-card__action-label">{t('mail.attachment.preview')}</span>
