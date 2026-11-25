@@ -2292,6 +2292,7 @@ pub async fn mail_get_thread_headers(
     include_trash: Option<bool>,
     is_draft: Option<bool>,
     include_drafts: Option<bool>,
+    expected_count: Option<usize>,
 ) -> Result<Vec<MailMessage>, String> {
     // Draft conversation IDs are item IDs rather than EWS ConversationIds.
     let ids_xml = if is_draft.unwrap_or(false) {
@@ -2319,37 +2320,60 @@ pub async fn mail_get_thread_headers(
             thread_header_shape()
         )
     };
-    let mut xml = send(&access_token, &ids_xml).await?;
-    let mut direct_items = is_draft.unwrap_or(false);
-    if needs_thread_headers_fallback(&xml, direct_items) {
-        // Search can find items whose conversation index is empty or invalid after a move.
-        let mut folders = find_mail_folder_ids(&access_token).await?;
-        for (name, include) in [
-            ("deleteditems", include_trash.unwrap_or(false)),
-            ("drafts", include_drafts.unwrap_or(false)),
-        ] {
-            if !include {
-                let excluded = get_distinguished_folder_id(&access_token, name)
-                    .await
-                    .ok_or_else(|| format!("Unable to resolve the Exchange {name} folder"))?;
-                folders.retain(|id| id != &excluded);
-            }
-        }
-        if folders.is_empty() {
-            return Err(ews_err(&xml, "EWS error getting thread headers"));
-        }
-        let parent_ids = folders
-            .iter()
-            .map(|id| format!("<t:FolderId Id=\"{}\"/>", xml_escape(id)))
-            .collect::<String>();
-        let request = thread_headers_find_request(&conversation_id, &parent_ids);
-        xml = send(&access_token, &request).await?;
-        direct_items = true;
-    }
-    if xml.contains("ResponseClass=\"Error\"") {
+    let xml = send(&access_token, &ids_xml).await?;
+    let direct_items = is_draft.unwrap_or(false);
+    let mut messages = parse_thread_headers(&xml, direct_items);
+    let required = needs_thread_headers_fallback(&xml, direct_items);
+    if xml.contains("ResponseClass=\"Error\"") && !required {
         return Err(ews_err(&xml, "EWS error getting thread headers"));
     }
-    Ok(parse_thread_headers(&xml, direct_items))
+    if required || (!direct_items && messages.len() < expected_count.unwrap_or(0).min(50)) {
+        // The conversation index may omit some or all items after a move.
+        match find_thread_headers(&access_token, &conversation_id, include_trash, include_drafts).await {
+            Ok(found) => merge_thread_headers(&mut messages, found),
+            Err(error) if required => return Err(error),
+            Err(_) => {} // Keep the usable conversation if the supplemental search fails.
+        }
+    }
+    Ok(messages)
+}
+
+async fn find_thread_headers(
+    access_token: &str,
+    conversation_id: &str,
+    include_trash: Option<bool>,
+    include_drafts: Option<bool>,
+) -> Result<Vec<MailMessage>, String> {
+    let mut folders = find_mail_folder_ids(access_token).await?;
+    for (name, include) in [
+        ("deleteditems", include_trash.unwrap_or(false)),
+        ("drafts", include_drafts.unwrap_or(false)),
+    ] {
+        if !include {
+            let excluded = get_distinguished_folder_id(access_token, name)
+                .await
+                .ok_or_else(|| format!("Unable to resolve the Exchange {name} folder"))?;
+            folders.retain(|id| id != &excluded);
+        }
+    }
+    if folders.is_empty() {
+        return Err("No eligible Exchange mail folders".into());
+    }
+    let parent_ids = folders.iter()
+        .map(|id| format!("<t:FolderId Id=\"{}\"/>", xml_escape(id)))
+        .collect::<String>();
+    let request = thread_headers_find_request(conversation_id, &parent_ids);
+    let found_xml = send(access_token, &request).await?;
+    if found_xml.contains("ResponseClass=\"Error\"") {
+        return Err(ews_err(&found_xml, "EWS error finding thread headers"));
+    }
+    Ok(parse_thread_headers(&found_xml, true))
+}
+
+fn merge_thread_headers(messages: &mut Vec<MailMessage>, found: Vec<MailMessage>) {
+    let mut seen: std::collections::HashSet<_> = messages.iter().map(|m| m.item_id.clone()).collect();
+    messages.extend(found.into_iter().filter(|m| seen.insert(m.item_id.clone())));
+    messages.sort_by(|a, b| a.date_time_received.cmp(&b.date_time_received));
 }
 
 fn parse_thread_headers(xml: &str, direct_items: bool) -> Vec<MailMessage> {
@@ -3306,6 +3330,18 @@ mod outlook_schedule_tests {
     }
 
     use super::*;
+
+    #[test]
+    fn partial_conversation_retains_latest_and_recovers_distinct_older_messages() {
+        let item = |id| format!(r#"<t:Message><t:ItemId Id="{id}"/><t:DateTimeReceived>2026-01-0{id}</t:DateTimeReceived></t:Message>"#);
+        let mut indexed = parse_thread_headers(
+            &format!("<t:ConversationNode><t:Items>{}</t:Items></t:ConversationNode>", item(3)),
+            false,
+        );
+        let found = parse_thread_headers(&format!("{}{}{}", item(2), item(3), item(1)), true);
+        merge_thread_headers(&mut indexed, found);
+        assert_eq!(indexed.iter().map(|m| m.item_id.as_str()).collect::<Vec<_>>(), ["1", "2", "3"]);
+    }
 
     #[test]
     fn missing_conversation_falls_back_to_its_actual_items() {

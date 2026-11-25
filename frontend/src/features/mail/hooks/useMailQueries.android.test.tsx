@@ -61,7 +61,7 @@ it.each(['ews', 'gmail', 'imap', 'jmap'])('loads the inbox and notification conv
   const provider = { providerType, listThreads, getThread } as unknown as MailProvider;
   function Mail() {
     useMailThreads('account', 'inbox', provider);
-    useMailConversation('account', 'notification', provider, 'inbox');
+    useMailConversation('account', 'notification', provider, 'inbox', false, false, 3);
     return null;
   }
   const root = createRoot(document.createElement('div'));
@@ -69,7 +69,7 @@ it.each(['ews', 'gmail', 'imap', 'jmap'])('loads the inbox and notification conv
   try {
     await act(async () => root.render(<QueryClientProvider client={client}><Mail /></QueryClientProvider>));
     expect(listThreads).toHaveBeenCalledOnce();
-    expect(getThread).toHaveBeenCalledWith('notification', false, false, true);
+    expect(getThread).toHaveBeenCalledWith('notification', false, false, true, 3);
     expect(client.getQueryState([...MAIL_KEYS.threads('account', 'inbox'), 50, 0])?.status).toBe('success');
     expect(client.getQueryState([...MAIL_KEYS.thread('account', 'notification'), 'inbox', false, false])?.status).toBe('success');
     expect(client.getDefaultOptions().mutations?.networkMode).toBeUndefined();

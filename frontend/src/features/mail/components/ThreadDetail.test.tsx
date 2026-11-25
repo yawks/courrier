@@ -8,7 +8,10 @@ import type { MailMessage, MailThread } from '../types';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('../../../shared/platform/notificationOpening', () => ({ useNotificationOpening: () => null }));
-vi.mock('./MessageBlockHeader', () => ({ MessageBlockHeader: ({ message, onToggleExpand }: { message: MailMessage; onToggleExpand: () => void }) => <button data-message={message.item_id} onClick={onToggleExpand}>{message.item_id}</button> }));
+vi.mock('./MessageBlockHeader', () => ({ MessageBlockHeader: ({ message, onToggleExpand, onToggleRead }: { message: MailMessage; onToggleExpand: () => void; onToggleRead: (msg: MailMessage) => void }) => <>
+  <button data-message={message.item_id} onClick={onToggleExpand}>{message.item_id}</button>
+  <button data-toggle-read={message.item_id} onClick={() => onToggleRead(message)}>Toggle read</button>
+</> }));
 vi.mock('./EmailHtmlBody', () => ({ EmailHtmlBody: () => null }));
 vi.mock('./ICSInvitationCard', () => ({ ICSInvitationCard: () => null }));
 vi.mock('./MailComposer', () => ({ MailComposer: () => null }));
@@ -21,7 +24,7 @@ it('reads only opened blocks and leaves incoming messages collapsed and unread',
   const root = createRoot(container);
   const client = new QueryClient();
   const onMarkRead = vi.fn();
-  const props = { messagesLoading: false, replyingTo: null, contacts: [], moveFolders: [], supportsSnooze: false, onMarkRead } as unknown as ThreadDetailProps;
+  const props = { messagesLoading: false, replyingTo: null, contacts: [], moveFolders: [], supportsSnooze: false, onMarkRead, onToggleRead: vi.fn() } as unknown as ThreadDetailProps;
   const message = (id: string, read = false) => ({ item_id: id, is_read: read, subject: 'Mail', date_time_received: '', attachments: [] }) as unknown as MailMessage;
   const render = async (messages: MailMessage[], fetching = false, conversationId = 'thread') => {
     const thread = { conversation_id: conversationId, accountId: 'account', topic: 'Mail', unread_count: messages.filter(m => !m.is_read).length } as MailThread;
@@ -48,6 +51,26 @@ it('reads only opened blocks and leaves incoming messages collapsed and unread',
     await render([message('other', true)], false, 'other');
     await render([message('latest')]);
     expect(onMarkRead).toHaveBeenCalledTimes(5);
+    const history = Array.from({ length: 5 }, (_, i) => message(`history-${i}`, true));
+    const recent = [message('first-unread'), message('already-read', true), message('last-unread')];
+    await render([...history, ...recent], false, 'long-thread');
+    const visible = () => Array.from(container.querySelectorAll('[data-message]'), node => node.getAttribute('data-message'));
+    expect(visible()).toEqual(['first-unread', 'already-read', 'last-unread']);
+    await render([...history, ...recent.map(m => ({ ...m, is_read: true }))], false, 'long-thread');
+    expect(visible()).toEqual(['first-unread', 'already-read', 'last-unread']);
+    await render([...history.slice(1), ...recent], false, 'short-history');
+    expect(visible()).toHaveLength(7);
+    const readThread = ['a', 'middle', 'z'].map(id => message(id, true));
+    await render(readThread, false, 'manual');
+    await open('middle');
+    onMarkRead.mockClear();
+    await act(async () => { container.querySelector<HTMLButtonElement>('[data-toggle-read="middle"]')!.click(); });
+    expect(props.onToggleRead).toHaveBeenCalledWith(readThread[1]);
+    await render([readThread[0], message('middle'), readThread[2]], false, 'manual');
+    expect(onMarkRead).not.toHaveBeenCalled();
+    await open('middle');
+    await open('middle');
+    expect(onMarkRead).toHaveBeenCalledWith([message('middle')]);
   } finally {
     await act(async () => root.unmount());
     client.clear();

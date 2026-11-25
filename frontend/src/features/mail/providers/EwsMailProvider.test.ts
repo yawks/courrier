@@ -109,7 +109,7 @@ describe('EwsMailProvider', () => {
     ]);
     const provider = new EwsMailProvider('account', async () => 'token');
 
-    const messages = await provider.getThread('conversation', false, false, true);
+    const messages = await provider.getThread('conversation', false, false, true, 3);
 
     expect(mailCommand).toHaveBeenCalledWith('mail_get_thread_headers', {
       accessToken: 'token',
@@ -117,6 +117,7 @@ describe('EwsMailProvider', () => {
       includeTrash: false,
       isDraft: false,
       includeDrafts: true,
+      expectedCount: 3,
     });
     expect(messages).toEqual([
       expect.objectContaining({ item_id: 'older', body_loaded: false }),

@@ -102,10 +102,10 @@ it.each(['gmail', 'ews', 'imap', 'jmap'] as const)('%s: reads each opened messag
   client.setQueryData(key, [row]);
   client.setQueryData(unifiedKey, [row, other]);
   client.setQueryData(messageKey, messages);
-  const provider = { providerType, markRead: vi.fn().mockResolvedValue(undefined), getThread: vi.fn() } as unknown as MailProvider;
+  const provider = { providerType, markRead: vi.fn().mockResolvedValue(undefined), markUnread: vi.fn().mockResolvedValue(undefined), getThread: vi.fn() } as unknown as MailProvider;
   await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
-  const mark = async (message: MailMessage) => act(async () => {
-    await new Promise<void>(resolve => mutations.markRead({ accountId: 'account', provider, conversationId: 'thread', read: true, specificMessages: [message] }, { onSettled: () => resolve() }));
+  const mark = async (message: MailMessage, read = true) => act(async () => {
+    await new Promise<void>(resolve => mutations.markRead({ accountId: 'account', provider, conversationId: 'thread', read, specificMessages: [message] }, { onSettled: () => resolve() }));
   });
   try {
     await mark(messages[0]);
@@ -116,6 +116,10 @@ it.each(['gmail', 'ews', 'imap', 'jmap'] as const)('%s: reads each opened messag
     expect(client.getQueryData(key)).toEqual([{ ...row, unread_count: 0 }]);
     expect(provider.markRead).toHaveBeenNthCalledWith(1, [{ item_id: 'first', change_key: 'key', conversation_id: 'thread' }]);
     expect(provider.markRead).toHaveBeenNthCalledWith(2, [{ item_id: 'second', change_key: 'key', conversation_id: 'thread' }]);
+    await mark({ ...messages[0], is_read: true }, false);
+    expect(provider.markUnread).toHaveBeenCalledWith([{ item_id: 'first', change_key: 'key', conversation_id: 'thread' }]);
+    expect(client.getQueryData(unifiedKey)).toEqual([{ ...row, unread_count: 1 }, other]);
+    expect(client.getQueryData(messageKey)).toEqual([messages[0], { ...messages[1], is_read: true }]);
     expect(provider.getThread).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

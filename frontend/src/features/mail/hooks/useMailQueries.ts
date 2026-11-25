@@ -297,6 +297,7 @@ export function useMailConversation(
   folder: Folder,
   isDraft = false,
   includeTrash = false,
+  expectedCount?: number,
 ) {
   const { data, isLoading, isFetching, isSuccess, isError, isPaused, error, refetch } = useQuery({
     // EWS item and attachment IDs change when an item is moved. Keeping the
@@ -306,7 +307,7 @@ export function useMailConversation(
     queryFn: async () => {
       if (!provider || !conversationId) throw new Error('Invalid params');
       try {
-        return await provider.getThread(conversationId, includeTrash, isDraft, /* includeDrafts */ !isDraft);
+        return await provider.getThread(conversationId, includeTrash, isDraft, /* includeDrafts */ !isDraft, expectedCount);
       } catch (error) {
         // The offline synchronizer currently stores Inbox conversations only.
         // Never substitute one of those records while browsing Archive or a

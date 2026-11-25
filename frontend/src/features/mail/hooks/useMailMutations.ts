@@ -134,7 +134,9 @@ export function useMailMutations() {
         let changed = false;
         const next = old.map((t: MailThread) => {
           if (t.conversation_id === conversationId && (!t.accountId || t.accountId === accountId)) {
-            const targetUnread = read ? Math.max(0, t.unread_count - unreadDelta) : t.message_count;
+            const targetUnread = read ? Math.max(0, t.unread_count - unreadDelta)
+              : specificMessages ? Math.min(t.message_count, t.unread_count + specificMessages.filter(m => m.is_read).length)
+              : t.message_count;
             if (t.unread_count !== targetUnread) {
               changed = true;
               return { ...t, unread_count: targetUnread };

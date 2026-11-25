@@ -240,6 +240,7 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     selectedFolder,
     selectedFolder === 'drafts' && !searchQuery,
     selectedFolder === 'deleteditems' || !!searchQuery,
+    selectedThread?.message_count,
   );
 
   // Pending optimistic messages stored in React state (not in RQ cache) so they
@@ -808,7 +809,9 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
   const toggleRead = useCallback((msg: MailMessage) => {
     if (!selectedThread) return;
     const p = resolveProvider(selectedThread.accountId);
-    if (p) mutations.markRead({ accountId: selectedThread.accountId ?? selectedAccountId, provider: p, conversationId: selectedThread.conversation_id, read: !msg.is_read, specificMessages: [msg], folderId: selectedFolder });
+    if (p) mutations.markRead({ accountId: selectedThread.accountId ?? selectedAccountId, provider: p, conversationId: selectedThread.conversation_id, read: !msg.is_read, specificMessages: [msg], folderId: selectedFolder }, {
+      onError: error => setError(getErrorMessage(error)),
+    });
   }, [mutations, selectedThread, resolveProvider, selectedAccountId, selectedFolder]);
 
   const selectNextThread = useCallback((threadId: string) => {

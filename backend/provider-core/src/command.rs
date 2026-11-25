@@ -131,6 +131,7 @@ struct EwsHeaders {
     include_trash: Option<bool>,
     is_draft: Option<bool>,
     include_drafts: Option<bool>,
+    expected_count: Option<usize>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -826,6 +827,7 @@ pub async fn dispatch(command: &str, value: Value) -> CommandResult {
                     a.include_trash,
                     a.is_draft,
                     a.include_drafts,
+                    a.expected_count,
                 )
                 .await,
             )

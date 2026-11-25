@@ -261,7 +261,12 @@ export function MessageBlock({
         onNewToRecipients={onNewToRecipients ? () => void withContent(onNewToRecipients) : undefined}
         onForward={() => void withContent(onForward)}
         onTrash={onTrash}
-        onToggleRead={onToggleRead}
+        onToggleRead={msg => {
+          // A manual unread action takes precedence over auto-read for this opening,
+          // even when the block was already read (or its body is still loading).
+          if (isExpanded && msg.is_read) markedMessageRef.current = msg.item_id;
+          onToggleRead(msg);
+        }}
         provider={provider}
       />
 

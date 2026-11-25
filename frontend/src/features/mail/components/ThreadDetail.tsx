@@ -140,6 +140,7 @@ export function ThreadDetail({
     targetMessageId?: string;
     messageId?: string;
     unreadMessageId?: string;
+    firstVisibleId?: string;
     ready: boolean;
   }>({ conversationId: thread.conversation_id, targetMessageId: initiallyExpandedMessageId, ready: false });
 
@@ -164,6 +165,7 @@ export function ThreadDetail({
       targetMessageId: initiallyExpandedMessageId,
       messageId: targetedMessage?.item_id ?? latestUnreadMessage?.item_id ?? messages.at(-1)?.item_id,
       unreadMessageId: targetedMessage?.item_id ?? latestUnreadMessage?.item_id,
+      firstVisibleId: messages.find(message => !message.is_read)?.item_id ?? messages.at(-1)?.item_id,
       ready: true,
     };
   }
@@ -187,7 +189,11 @@ export function ThreadDetail({
   const quickReply = !replyingTo && !composerRestoreData && !isInScheduledFolder;
   const initiallyExpandedId = initialMessageRef.current.messageId;
   const initialUnreadId = initialMessageRef.current.unreadMessageId;
-
+  // Keep the reading position stable when an opened message becomes read.
+  // A newly unread message or a notification target can expose more history.
+  const firstVisibleIndex = messages.findIndex(message => !message.is_read
+    || message.item_id === initialMessageRef.current.firstVisibleId || message.item_id === initiallyExpandedId);
+  const groupedCount = !middleExpanded && firstVisibleIndex >= 5 ? firstVisibleIndex : 0;
 
   return (
     <div className="mail-thread-detail">
@@ -407,40 +413,14 @@ export function ThreadDetail({
             <RefreshCw size={32} strokeWidth={1.5} className="spin" style={{ opacity: 0.4 }} />
           </div>
         )}
-        {!messagesLoading && messages.length > 5 && !middleExpanded && initiallyExpandedId === lastMsg?.item_id && (
-          <>
+        {!messagesLoading && groupedCount > 0 && (
             <CollapsedMessagesBar
-              messages={messages.slice(0, messages.length - 1)}
+              messages={messages.slice(0, groupedCount)}
               names={names}
               onExpand={() => setMiddleExpandedConversationId(thread.conversation_id)}
             />
-            <MessageBlock
-              key={`${thread.accountId}:${thread.conversation_id}:${messages[messages.length - 1].item_id}`}
-              message={messages[messages.length - 1]}
-              names={names} quickReply={quickReply}
-              conversationId={thread.conversation_id}
-              defaultExpanded={messages[messages.length - 1].item_id === initiallyExpandedId}
-              scrollIntoViewOnMount={messages[messages.length - 1].item_id === initialUnreadId}
-              currentUserEmail={currentUserEmail}
-              mailProviderType={mailProviderType}
-              provider={provider}
-              onReply={onReply}
-              onReplyAll={onReplyAll} onNewToRecipients={onNewToRecipients}
-              onForward={onForward}
-              onTrash={onTrash}
-              onToggleRead={onToggleRead}
-              onMarkRead={messagesFetching ? undefined : onMarkRead}
-              onPreviewAttachment={onPreviewAttachment}
-              onDownloadAttachment={onDownloadAttachment}
-              onGetAttachmentData={onGetAttachmentData}
-              loadingAttachmentId={loadingAttachmentId}
-              isInScheduledFolder={isInScheduledFolder}
-              onScheduledSendCanceled={onScheduledSendCanceled}
-              onBodyReady={onInitialMessageReady}
-            />
-          </>
         )}
-        {!messagesLoading && !(messages.length > 5 && !middleExpanded && initiallyExpandedId === lastMsg?.item_id) && messages.map((msg) => (
+        {!messagesLoading && messages.slice(groupedCount).map((msg) => (
           <MessageBlock
             key={`${thread.accountId}:${thread.conversation_id}:${msg.item_id}`}
             message={msg}

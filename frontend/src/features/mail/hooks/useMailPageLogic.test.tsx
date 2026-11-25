@@ -91,12 +91,12 @@ for (const folder of ['inbox', 'drafts', 'deleteditems'] as const) {
       await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
       await act(async () => logic.selectFolder(folder));
       await act(async () => logic.handleSearch({ text: 'searched' }));
-      await act(async () => logic.openThread({ conversation_id: 'found', accountId: 'account' } as never));
+      await act(async () => logic.openThread({ conversation_id: 'found', accountId: 'account', message_count: 3 } as never));
       expect(f.conversation.mock.calls.at(-1)).toEqual([
-        'account', 'found', expect.anything(), folder, false, true,
+        'account', 'found', expect.anything(), folder, false, true, 3,
       ]);
       await act(async () => logic.handleSearch(null));
-      expect(f.conversation.mock.calls.at(-1)?.slice(4)).toEqual([folder === 'drafts', folder === 'deleteditems']);
+      expect(f.conversation.mock.calls.at(-1)?.slice(4, 6)).toEqual([folder === 'drafts', folder === 'deleteditems']);
     } finally {
       await act(async () => root.unmount());
       client.clear();

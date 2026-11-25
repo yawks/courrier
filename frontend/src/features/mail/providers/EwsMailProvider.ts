@@ -92,7 +92,7 @@ export class EwsMailProvider implements MailProvider {
     return results;
   }
 
-  async getThread(conversationId: string, includeTrash = false, isDraft = false, includeDrafts = false): Promise<MailMessage[]> {
+  async getThread(conversationId: string, includeTrash = false, isDraft = false, includeDrafts = false, expectedCount?: number): Promise<MailMessage[]> {
     const accessToken = await this.token();
     // The draft editor needs its body and attachments when it mounts.
     if (isDraft) {
@@ -105,7 +105,7 @@ export class EwsMailProvider implements MailProvider {
     // fetches only the body that is actually expanded, and React Query keeps that
     // body cached when the conversation is reopened.
     const messages = await invoke<MailMessage[]>('mail_get_thread_headers', {
-      accessToken, conversationId, includeTrash, isDraft, includeDrafts,
+      accessToken, conversationId, includeTrash, isDraft, includeDrafts, expectedCount,
     });
     return messages.map(message => ({ ...message, body_loaded: false }));
   }

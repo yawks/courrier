@@ -107,7 +107,7 @@ export interface MailProvider {
   getThreadSnippet?(conversationId: string): Promise<string>;
   /** Search threads using a structured query. Results are not cached. */
   searchThreads(query: MailSearchQuery, maxCount?: number): Promise<MailThread[]>;
-  getThread(conversationId: string, includeTrash?: boolean, isDraft?: boolean, includeDrafts?: boolean): Promise<MailMessage[]>;
+  getThread(conversationId: string, includeTrash?: boolean, isDraft?: boolean, includeDrafts?: boolean, expectedCount?: number): Promise<MailMessage[]>;
   /** Lazily load a single message body. Providers may omit this when getThread already returns bodies. */
   getMessageContent?(messageId: string, conversationId?: string): Promise<Pick<MailMessage, 'body_html' | 'body_text' | 'ics_mime' | 'attachments' | 'has_attachments'>>;
   /** Return the original RFC 5322/MIME source when supported by the provider. */
