@@ -428,7 +428,7 @@ struct ExchangeUpdate {
     access_token: String,
     item_id: String,
     change_key: String,
-    title: String,
+    title: Option<String>,
     start: String,
     end: String,
     is_all_day: bool,

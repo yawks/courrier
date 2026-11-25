@@ -256,11 +256,13 @@
     order: 5;
     flex: 0 0 44px;
   }
-  .calendar-app > .app-mobile-header > .app-mobile-header__more { display: block; order: 4; }
-  .calendar-app > .app-mobile-header > .app-mobile-header__sync { order: 5; }
+  .calendar-app > .app-mobile-header > .app-mobile-header__more { display: block; order: 5; }
   .calendar-app > .header > .calendar-header-desktop-action { display: none; }
   .calendar-app > .header > .header-nav,
-  .calendar-app > .header > .header-date-label { display: none; }
+  .calendar-app > .header > .header-date-label,
+  .calendar-app > .header > .calendar-header-date,
+  .calendar-header-spacer--right { display: none; }
+  .calendar-account-tabs { display: none; }
   .calendar-mobile-navigation {
     display: grid;
     grid-template-columns: 88px minmax(0, 1fr) 88px;
@@ -408,6 +410,10 @@
   .config-source-list .config-group-details-btn { display: flex; width: 44px; height: 44px; }
   .config-source-list .config-group-edit-btn { width: 44px; height: 44px; }
   .config-source-list .cal-item-meta { white-space: nowrap; }
+  .source-icon-picker { padding: 12px; }
+  .source-icon-picker__header { gap: 10px; }
+  .source-icon-picker__avatar-wrap { width: 46px; height: 46px; border-radius: 11px; }
+  .source-icon-chip { width: 44px; height: 44px; }
 
   /* As for mail-thread-item, Android WebView can stretch/shrink repeated flex
      children against the scroll viewport instead of preserving intrinsic rows. */
@@ -598,7 +604,7 @@
     overflow-wrap: break-word;
   }
   .native-android .mail-delete-toast__undo { flex: 0 0 auto; }
-  .mail-body { position: relative; min-width: 0; margin: 0; border-radius: 0; border-inline: 0; border-bottom: 0; }
+  .mail-body { position: relative; min-width: 0; }
   .mail-account-tabs { display: none; }
   .mail-body > div:has(> .mail-sidebar) {
     position: absolute;
@@ -687,7 +693,6 @@
   }
   .mail-mobile-detail-nav__arrows { display: flex; align-items: center; }
   .mail-mobile-detail-nav__arrows button { width: 42px; }
-  .mail-app--detail-open .mail-body { border-top: 0; }
   .mail-message-block,
   .mail-message-block__body {
     width: 100%;

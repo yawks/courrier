@@ -4,6 +4,7 @@ import { Pencil, Rss, Trash2, X } from 'lucide-react';
 import { useCalendars } from '../../features/calendar/store/CalendarStore';
 import { CalendarConfig } from '../../shared/types';
 import { ColorSwatches, DEFAULT_COLORS } from './ConfigShared';
+import { SourceIconPicker } from './MailSourceIconPicker';
 
 interface ICSEditState {
   name: string;
@@ -50,6 +51,13 @@ export function ICSManageModal({ calendars, onClose }: {
           <button type="button" className="nc-modal-close" onClick={onClose}><X size={20} /></button>
         </div>
         <div className="nc-modal-body">
+          <div style={{ marginBottom: 16 }}>
+            <SourceIconPicker
+              accountId="ics"
+              accountColor="#9c27b0"
+              accountTitle="ICS"
+            />
+          </div>
           <div className="config-list" style={{ marginBottom: 0 }}>
             {calendars.map((cal) =>
               editingId === cal.id ? (

@@ -47,7 +47,7 @@ pub struct UpdateRequest {
     original_start: Option<String>,
     recurrence: Option<String>,
     access_token: String, item_id: String, change_key: String,
-    title: String, start: String, end: String, is_all_day: bool,
+    title: Option<String>, start: String, end: String, is_all_day: bool,
     location: Option<String>, description: Option<String>, update_series: bool,
 }
 

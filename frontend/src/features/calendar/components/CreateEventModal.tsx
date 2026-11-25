@@ -28,7 +28,7 @@ interface Props {
   readonly allEvents: CalendarEvent[];
   /** When provided, the modal operates in edit mode */
   readonly editEvent?: CalendarEvent;
-  readonly onSubmit: (payload: CreateEventPayload, scope?: EditRecurringScope) => Promise<void>;
+  readonly onSubmit: (payload: CreateEventPayload, scope?: EditRecurringScope, moveOnly?: boolean) => Promise<void>;
   readonly onClose: () => void;
   readonly loadRecurrence?: (event: CalendarEvent) => Promise<string | null>;
   /** Required to query freebusy for Google calendars */
@@ -90,6 +90,7 @@ export default function CreateEventModal({ initialStart, initialEnd, initialAtte
       ?.filter((a) => a.email && !a.email.startsWith('/O='))
       .map((a) => ({ email: a.email, name: a.name, optional: a.optional })) ?? [] : initialAttendees ?? []
   );
+  const initialParticipants = useRef(attendees);
   const [currentRule, setCurrentRule] = useState<string | null>(null);
   const [recurrenceLoading, setRecurrenceLoading] = useState(false);
   const [recurrenceError, setRecurrenceError] = useState(false);
@@ -345,7 +346,13 @@ export default function CreateEventModal({ initialStart, initialEnd, initialAtte
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         tagId: tagId || null,
       };
-      await onSubmit(payload, scope);
+      const moveOnly = isExchangeCalendar && editEvent && calendarId === editEvent.calendarId &&
+        (Date.parse(startIso) !== Date.parse(editEvent.start) || Date.parse(endIso) !== Date.parse(editEvent.end) || isAllday !== editEvent.isAllday) &&
+        title === editEvent.title && location === (editEvent.location ?? '') && !descriptionEditorRef.current?.isModified() &&
+        availability === (editEvent.availability ?? '') && sensitivity === (editEvent.sensitivity ?? '') &&
+        attendees === initialParticipants.current && payload.recurrence === undefined;
+      if (moveOnly) await onSubmit(payload, scope, true);
+      else await onSubmit(payload, scope);
       onClose();
     } catch (err) {
       submitInFlight.current = false;

@@ -218,7 +218,13 @@ export function GroupSection({
         </div>
       </div>
       <div className="config-group-body">
-        {accountId && caps?.includes('email') && <MailSourceIconPicker accountId={accountId} />}
+        {accountId && (
+          <MailSourceIconPicker
+            accountId={accountId}
+            accountColor={color}
+            accountTitle={title}
+          />
+        )}
         {children}
       </div>
     </div>

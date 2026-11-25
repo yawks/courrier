@@ -193,6 +193,8 @@
     "attendeeCount_plural": "{{count}} attendees"
   },
   "sidebar": {
+    "sources": "Sources",
+    "allSources": "All calendars",
     "calendarActions": "Add a calendar or group",
     "myCalendars": "My calendars",
     "noCalendars": "No calendars configured",
@@ -379,8 +381,26 @@
     "dateOrder": "Start must be before or equal to the due date."
   },
   "config": {
-    "sourceImage": { "upload": "Import image", "replace": "Replace image", "current": "Account image", "hint": "PNG, JPEG or WebP, up to 5 MB.", "invalid": "The image is unreadable, too large, or in an unsupported format.", "loading": "Preparing image…", "saved": "Icon saved." },
-    "mailSourceIcon": { "label": "Icon in the mail account sidebar", "initial": "Account initial", "work": "Work", "home": "Home", "team": "Team", "school": "School", "heart": "Heart", "star": "Star" },
+    "sourceImage": {
+      "upload": "Upload image",
+      "replace": "Replace image",
+      "remove": "Remove image",
+      "reset": "Reset to default",
+      "current": "Account image",
+      "hint": "PNG, JPEG or WebP up to 5 MB • Optimized to 96×96 px",
+      "invalid": "Image unreadable, too large (max 5 MB), or unsupported format.",
+      "loading": "Optimizing image…",
+      "saved": "Icon saved."
+    },
+    "sourceIconPicker": {
+      "title": "Account icon",
+      "subtitle": "Customize the icon displayed in the sidebar",
+      "customImageActive": "Custom image",
+      "presetsLabel": "Preset icons",
+      "defaultInitial": "Default initial",
+      "dropHint": "Drop an image here"
+    },
+    "mailSourceIcon": { "label": "Account icon in sidebar", "initial": "Default initial", "work": "Work", "home": "Home", "team": "Team", "school": "School", "heart": "Heart", "star": "Star", "globe": "World", "sparkles": "Projects", "folder": "Folder", "tag": "Tag" },
     "jmapConfiguration": "JMAP configuration",
     "sessionUrl": "Session URL",
     "imapIncoming": "IMAP (incoming)",
@@ -545,6 +565,7 @@
     "privateCalendar": "Private agenda or not found"
   },
   "calendarPage": {
+    "moveConflict": "The event has changed on Exchange. Review the current version before trying again.",
     "calendarNotFound": "Calendar not found",
     "missingInfo": "Missing info to respond to this invitation",
     "invalidToken": "Invalid token. Reconnect your Google account."
@@ -607,6 +628,7 @@
     "reader": {
       "messages_one": "{{count}} message", "messages_other": "{{count}} messages",
       "previous_one": "{{count}} previous message", "previous_other": "{{count}} previous messages",
+      "groupUnread_one": "{{count}} unread", "groupUnread_other": "{{count}} unread",
       "lastFrom": "last from {{sender}}", "quickReply": "Reply to all…",
       "showQuote": "Show quoted message", "hideQuote": "Hide quoted message"
     },

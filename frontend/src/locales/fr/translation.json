@@ -193,6 +193,8 @@
     "attendeeCount_plural": "{{count}} invités"
   },
   "sidebar": {
+    "sources": "Sources",
+    "allSources": "Tous les calendriers",
     "calendarActions": "Ajouter un calendrier ou un groupe",
     "myCalendars": "Mes calendriers",
     "noCalendars": "Aucun calendrier configuré",
@@ -379,8 +381,26 @@
     "dateOrder": "Le début doit précéder ou être égal à l’échéance."
   },
   "config": {
-    "sourceImage": { "upload": "Importer une image", "replace": "Remplacer l’image", "current": "Image du compte", "hint": "PNG, JPEG ou WebP, jusqu’à 5 Mo.", "invalid": "Image illisible, trop volumineuse ou de format non pris en charge.", "loading": "Préparation de l’image…", "saved": "Icône enregistrée." },
-    "mailSourceIcon": { "label": "Icône dans la barre des comptes mail", "initial": "Initiale du compte", "work": "Travail", "home": "Maison", "team": "Équipe", "school": "Études", "heart": "Cœur", "star": "Étoile" },
+    "sourceImage": {
+      "upload": "Importer une image",
+      "replace": "Remplacer l’image",
+      "remove": "Supprimer l’image",
+      "reset": "Réinitialiser",
+      "current": "Image du compte",
+      "hint": "PNG, JPEG ou WebP jusqu’à 5 Mo • Optimisé en 96×96 px",
+      "invalid": "Image illisible, trop volumineuse (max 5 Mo) ou format non supporté.",
+      "loading": "Optimisation de l’image…",
+      "saved": "Icône enregistrée."
+    },
+    "sourceIconPicker": {
+      "title": "Icône du compte",
+      "subtitle": "Personnalisez l’icône affichée dans la barre latérale",
+      "customImageActive": "Image personnalisée",
+      "presetsLabel": "Icônes suggérées",
+      "defaultInitial": "Initiale",
+      "dropHint": "Déposez une image ici"
+    },
+    "mailSourceIcon": { "label": "Icône du compte dans la barre latérale", "initial": "Initiale par défaut", "work": "Travail", "home": "Maison", "team": "Équipe", "school": "Études", "heart": "Cœur", "star": "Étoile", "globe": "Monde", "sparkles": "Projets", "folder": "Dossier", "tag": "Étiquette" },
     "jmapConfiguration": "Configuration JMAP",
     "sessionUrl": "URL de session",
     "imapIncoming": "IMAP (réception)",
@@ -545,6 +565,7 @@
     "privateCalendar": "Agenda privé ou introuvable"
   },
   "calendarPage": {
+    "moveConflict": "Le rendez-vous a changé sur Exchange. Vérifiez sa version actuelle avant de réessayer.",
     "calendarNotFound": "Calendrier introuvable",
     "missingInfo": "Informations manquantes pour répondre à cette invitation",
     "invalidToken": "Token invalide. Reconnectez votre compte Google."
@@ -624,6 +645,7 @@
     "reader": {
       "messages_one": "{{count}} message", "messages_other": "{{count}} messages",
       "previous_one": "{{count}} message précédent", "previous_other": "{{count}} messages précédents",
+      "groupUnread_one": "{{count}} non lu", "groupUnread_other": "{{count}} non lus",
       "lastFrom": "dernier de {{sender}}", "quickReply": "Répondre à tous…",
       "showQuote": "Afficher le message cité", "hideQuote": "Masquer le message cité"
     },

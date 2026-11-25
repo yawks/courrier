@@ -24,6 +24,8 @@ import { UNTAGGED_HIGHLIGHT, formatDateLabel, CALENDAR_THEME, toTUIEvents, escap
 import { isCalendarWritable, visibleSharedAttendees } from './utils/sharedCalendars';
 
 import EventCreationStatus from './components/EventCreationStatus';
+import { useCalendarSources } from './hooks/useCalendarSources';
+import { CalendarSourcesSidebar } from './components/CalendarSourcesSidebar';
 
 export default function CalendarPage() {
   const { t } = useTranslation();
@@ -143,15 +145,29 @@ export default function CalendarPage() {
     return () => media.removeEventListener('change', update);
   }, []);
 
+  const [selectedSourceId, setSelectedSourceId] = useState<string>(
+    () => localStorage.getItem('courrier:calendar-selected-source') || 'all'
+  );
+  const handleSelectSource = (id: string) => {
+    setSelectedSourceId(id);
+    localStorage.setItem('courrier:calendar-selected-source', id);
+  };
+  const calendarSources = useCalendarSources(calendars);
+  const selectedSource = calendarSources.find((s) => s.id === selectedSourceId);
+  const displayedCalendars = useMemo(() => {
+    if (selectedSourceId === 'all' || !selectedSource) return calendars;
+    return calendars.filter(selectedSource.matches);
+  }, [calendars, selectedSourceId, selectedSource]);
+
   const visibleEvents = useMemo(() => events.filter((event) => {
-    if (!calendars.some((calendar) => calendar.id === event.calendarId && calendar.visible)) return false;
+    if (!displayedCalendars.some((calendar) => calendar.id === event.calendarId && calendar.visible)) return false;
     let status: EventVisibilityStatus = 'accepted';
     if (event.isCancelled) status = 'cancelled';
     else if (event.isDeclined || event.selfRsvpStatus === 'DECLINED') status = 'declined';
     else if (event.selfRsvpStatus === 'TENTATIVE') status = 'tentative';
     else if (event.isUnaccepted || event.selfRsvpStatus === 'NEEDS-ACTION' || event.selfRsvpStatus === 'DELEGATED') status = 'pending';
     return visibleEventStatuses.has(status);
-  }), [events, calendars, visibleEventStatuses]);
+  }), [events, displayedCalendars, visibleEventStatuses]);
   const eventsRef = useRef(events);
   eventsRef.current = events;
 
@@ -198,11 +214,11 @@ export default function CalendarPage() {
     }
   }, [scope]);
   const tuiEvents = useMemo(() =>
-    toTUIEvents(visibleEvents, calendars, theme === 'dark', tags, eventTags, activeHighlightedTagId, viewRange),
-    [visibleEvents, calendars, theme, tags, eventTags, activeHighlightedTagId, viewRange]
+    toTUIEvents(visibleEvents, displayedCalendars, theme === 'dark', tags, eventTags, activeHighlightedTagId, viewRange),
+    [visibleEvents, displayedCalendars, theme, tags, eventTags, activeHighlightedTagId, viewRange]
   );
 
-  const tuiCalendars = useMemo(() => calendars
+  const tuiCalendars = useMemo(() => displayedCalendars
     .filter((c) => c.visible)
     .map((c) => ({
       id: c.id,
@@ -211,7 +227,7 @@ export default function CalendarPage() {
       backgroundColor: c.color,
       dragBackgroundColor: c.color,
       borderColor: c.color,
-    })), [calendars]);
+    })), [displayedCalendars]);
 
   useEffect(() => {
     if (searchQuery !== null) return;
@@ -329,63 +345,78 @@ export default function CalendarPage() {
   return (
     <div className={`app calendar-app${sidebarCollapsed ? ' calendar-app--sidebar-collapsed' : ''} ${theme === 'dark' ? 'dark-theme' : ''}`}
       style={{ '--calendar-sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
-      <AppHeader
-        view={view}
-        onViewChange={handleViewChange}
-        onPrev={() => navigateCalendar('previous')}
-        onNext={() => navigateCalendar('next')}
-        onToday={handleToday}
-        onRefresh={refresh}
-        dateLabel={formatDateLabel(currentDate, view)}
-        loading={loading}
-        onToggleSidebar={toggleSidebar}
-        onSearch={() => setSearchOpen(true)}
-        onStats={() => setStatsOpen(true)}
-        visibleEventStatuses={visibleEventStatuses}
-        onToggleEventStatus={handleToggleEventStatus}
-      />
-
-      {statsOpen && <CalendarStats date={currentDate} events={events} calendars={calendars} groups={groups} tags={tags} eventTags={eventTags} onClose={() => setStatsOpen(false)} />}
-      <EventCreationStatus operations={eventCreations} onDismiss={dismissEventCreation} onRetry={retryEventCreation} onRecheck={recheckEventCreation} />
-      <div className="app-body">
-        {isMobile && mobileSidebarOpen && (
-          <button
-            type="button"
-            className="calendar-sidebar-backdrop"
-            aria-label={t('event.close')}
-            onClick={closeMobileSidebar}
-          />
-        )}
-        {(isMobile ? mobileSidebarOpen : !sidebarCollapsed) && (
-          <>
-          <Sidebar
-            calendars={calendars}
-            groups={groups}
-            tags={tags}
-            onToggle={toggleCalendar}
-            onUpdate={updateCalendar}
-            onReorderCalendars={reorderCalendars}
-            onAddGroup={addGroup}
-            onUpdateGroup={updateGroup}
-            onRemoveGroup={removeGroup}
-            onAddTag={addTag}
-            onUpdateTag={updateTag}
-            onRemoveTag={removeTag}
-            events={events}
-            eventTags={eventTags}
-            highlightingTag={highlightingTag}
-            highlightedTagId={activeHighlightedTagId}
-            onHighlightTag={handleHighlightTag}
-            viewRange={viewRange}
+      <div className="calendar-layout">
+        <CalendarSourcesSidebar
+          sources={calendarSources}
+          selectedSourceId={selectedSourceId}
+          onSelectSource={handleSelectSource}
+          loading={loading}
+          onRefresh={refresh}
+        />
+        <div className="calendar-main-pane">
+          <AppHeader
+            view={view}
+            onViewChange={handleViewChange}
+            onPrev={() => navigateCalendar('previous')}
+            onNext={() => navigateCalendar('next')}
+            onToday={handleToday}
+            onRefresh={refresh}
+            dateLabel={formatDateLabel(currentDate, view)}
             loading={loading}
-            errors={errors}
-            width={sidebarWidth}
-            currentDate={currentDate}
-            onNavigateToDate={(date) => {
-              handleNavigateToDate(date);
-              if (isMobile) closeMobileSidebar();
-            }}
+            onToggleSidebar={toggleSidebar}
+            onSearch={() => setSearchOpen(true)}
+            onStats={() => setStatsOpen(true)}
+            visibleEventStatuses={visibleEventStatuses}
+            onToggleEventStatus={handleToggleEventStatus}
           />
+
+          {statsOpen && <CalendarStats date={currentDate} events={events} calendars={displayedCalendars} groups={groups} tags={tags} eventTags={eventTags} onClose={() => setStatsOpen(false)} />}
+          <EventCreationStatus operations={eventCreations} onDismiss={dismissEventCreation} onRetry={retryEventCreation} onRecheck={recheckEventCreation} />
+          <div className="app-body">
+            {isMobile && mobileSidebarOpen && (
+              <button
+                type="button"
+                className="calendar-sidebar-backdrop"
+                aria-label={t('event.close')}
+                onClick={closeMobileSidebar}
+              />
+            )}
+            {(isMobile ? mobileSidebarOpen : !sidebarCollapsed) && (
+              <>
+              <Sidebar
+                calendars={displayedCalendars}
+                calendarSources={calendarSources}
+                selectedSourceId={selectedSourceId}
+                onSelectSource={(id) => {
+                  handleSelectSource(id);
+                  if (isMobile) closeMobileSidebar();
+                }}
+                groups={groups}
+                tags={tags}
+                onToggle={toggleCalendar}
+                onUpdate={updateCalendar}
+                onReorderCalendars={reorderCalendars}
+                onAddGroup={addGroup}
+                onUpdateGroup={updateGroup}
+                onRemoveGroup={removeGroup}
+                onAddTag={addTag}
+                onUpdateTag={updateTag}
+                onRemoveTag={removeTag}
+                events={events}
+                eventTags={eventTags}
+                highlightingTag={highlightingTag}
+                highlightedTagId={activeHighlightedTagId}
+                onHighlightTag={handleHighlightTag}
+                viewRange={viewRange}
+                loading={loading}
+                errors={errors}
+                width={sidebarWidth}
+                currentDate={currentDate}
+                onNavigateToDate={(date) => {
+                  handleNavigateToDate(date);
+                  if (isMobile) closeMobileSidebar();
+                }}
+              />
           {isMobile && (
             <button
               type="button"
@@ -479,6 +510,8 @@ export default function CalendarPage() {
           )}
         </div>
       </div>
+      </div>
+      </div>
 
       {selectedEvent && (
         <EventModal
@@ -551,8 +584,8 @@ export default function CalendarPage() {
           allEvents={events}
           editEvent={editEvent}
           loadRecurrence={loadEventRecurrence}
-          onSubmit={async (payload, scope) => {
-            const save = handleSaveEvent(payload, editEvent, scope);
+          onSubmit={async (payload, scope, moveOnly) => {
+            const save = handleSaveEvent(payload, editEvent, scope, moveOnly);
             await save;
             setEditEvent(null);
           }}

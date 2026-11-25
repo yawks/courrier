@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useState, type ReactNode } from 'react';
 import {
   Settings, AlertCircle, Loader2, Pencil, Check, X,
-  GripVertical, ChevronRight, Plus, Trash2,
+  GripVertical, ChevronRight, Plus, Trash2, Layers,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -32,6 +32,8 @@ import { useCalendars } from '../store/CalendarStore';
 import { calendarGroupId, OTHER_CALENDARS_GROUP } from '../utils/sharedCalendars';
 import MiniCalendar from './MiniCalendar';
 import TagInsightsView from './TagInsightsView';
+import { MailSourceIcon } from '../../mail/components/MailSourceIcon';
+import type { CalendarSourceItem } from '../hooks/useCalendarSources';
 
 const COLORS = [
   '#1a73e8', '#34a853', '#ea4335', '#fbbc04',
@@ -64,6 +66,9 @@ interface Props {
   readonly width: number;
   readonly currentDate: Date;
   readonly onNavigateToDate: (date: Date) => void;
+  readonly calendarSources?: CalendarSourceItem[];
+  readonly selectedSourceId?: string;
+  readonly onSelectSource?: (id: string) => void;
 }
 
 // ── Sortable calendar item ────────────────────────────────────────────────────
@@ -369,6 +374,7 @@ export default function Sidebar({
   onAddTag, onUpdateTag, onRemoveTag,
   events, eventTags, viewRange, highlightedTagId, onHighlightTag, highlightingTag,
   loading, errors, width, currentDate, onNavigateToDate,
+  calendarSources, selectedSourceId = 'all', onSelectSource,
 }: Props) {
   const { t } = useTranslation();
 
@@ -492,6 +498,40 @@ export default function Sidebar({
   return (
     <aside className="sidebar" style={{ width }}>
       <div className="mobile-drawer-content">
+      {calendarSources && calendarSources.length > 0 && (
+        <div className="mail-mobile-account-picker calendar-mobile-account-picker">
+          <div className="mail-mobile-account-picker__title">{t('sidebar.sources', 'Sources')}</div>
+          <button
+            type="button"
+            className={`mail-mobile-account${selectedSourceId === 'all' ? ' active' : ''}`}
+            onClick={() => onSelectSource?.('all')}
+          >
+            <Layers size={18} />
+            <span>{t('sidebar.allSources', 'All calendars')}</span>
+          </button>
+          {calendarSources.map((source) => (
+            <button
+              key={source.id}
+              type="button"
+              className={`mail-mobile-account${selectedSourceId === source.id ? ' active' : ''}`}
+              onClick={() => onSelectSource?.(source.id)}
+            >
+              {source.sourceIcon ? (
+                <span className="mail-mobile-account__icon" style={{ color: source.color }}>
+                  <MailSourceIcon value={source.sourceIcon} />
+                </span>
+              ) : source.icon ? (
+                <span className="mail-mobile-account__icon" style={{ color: source.color }}>
+                  {source.icon}
+                </span>
+              ) : (
+                <span className="mail-mobile-account__dot" style={{ background: source.color }} />
+              )}
+              <span className="mail-mobile-account__email">{source.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <MiniCalendar currentDate={currentDate} onSelectDate={onNavigateToDate} />
 
       <DndContext

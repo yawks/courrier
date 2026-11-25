@@ -737,7 +737,7 @@ pub async fn ews_update_event(
     access_token: String,
     item_id: String,
     change_key: String,
-    title: String,
+    title: Option<String>,
     mut start: String,
     mut end: String,
     is_all_day: bool,
@@ -789,7 +789,6 @@ pub async fn ews_update_event(
     }
 
     let mut updates = vec![
-        set_field("item:Subject", "t:Subject", &xml_escape(&title)),
         set_field("calendar:Start", "t:Start", &xml_escape(&start)),
         set_field("calendar:End", "t:End", &xml_escape(&end)),
         set_field(
@@ -799,6 +798,9 @@ pub async fn ews_update_event(
         ),
     ];
 
+    if let Some(subject) = title {
+        updates.push(set_field("item:Subject", "t:Subject", &xml_escape(&subject)));
+    }
     if let Some(value) = sensitivity {
         updates.push(set_field("item:Sensitivity", "t:Sensitivity", &value));
     }

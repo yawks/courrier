@@ -147,27 +147,32 @@ export default function AppHeader({
         )}
       </div>
 
-      <div className="header-nav">
-        <button className="btn-icon" onClick={onPrev} title={t('header.prev')}>
-          <ChevronLeft size={20} />
-        </button>
-        <button className="btn-icon" onClick={onNext} title={t('header.next')}>
-          <ChevronRight size={20} />
+      <div className="calendar-header-date">
+        <div className="header-nav">
+          <button className="btn-icon" onClick={onPrev} title={t('header.prev')}>
+            <ChevronLeft size={20} />
+          </button>
+          <button className="btn-icon" onClick={onNext} title={t('header.next')}>
+            <ChevronRight size={20} />
+          </button>
+        </div>
+
+        <span className="header-date-label">{dateLabel}</span>
+
+        <button type="button" className="btn-today calendar-header-desktop-action" onClick={onToday}>
+          {t('header.today')}
         </button>
       </div>
 
-      <span className="header-date-label">{dateLabel}</span>
-
-      <button type="button" className="btn-today calendar-header-desktop-action" onClick={onToday}>
-        {t('header.today')}
-      </button>
-      <div className="header-spacer app-mobile-header__spacer" />
+      <div className="header-spacer calendar-header-spacer app-mobile-header__spacer" />
 
       <button className="btn-search app-mobile-header__search" onClick={onSearch} title={t('search.open')}>
         <Search size={14} className="mail-search-bar__icon" />
         <span className="btn-search-label">{t('search.button')}</span>
         <kbd className="btn-search-kbd">{shortcutLabel}</kbd>
       </button>
+
+      <div className="header-spacer calendar-header-spacer calendar-header-spacer--right" />
 
       <button className="btn-icon calendar-refresh-button app-mobile-header__sync" onClick={() => void onRefresh()} title={t('header.refresh')} aria-label={t('header.refresh')} disabled={loading} aria-busy={loading}>
         <RefreshCw size={17} className={loading ? 'spin' : undefined} />

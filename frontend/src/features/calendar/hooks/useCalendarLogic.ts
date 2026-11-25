@@ -1,4 +1,5 @@
 import { mergeCreatedEvents } from '../utils/eventCache';
+import { moveExchangeEvent } from '../utils/moveExchangeEvent';
 import { isEventOrganizer, isEventEditable as canEditEvent } from '../utils/eventPermissions';
 import { useAndroidCalendars } from '../store/AndroidCalendarProvider';
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
@@ -263,7 +264,7 @@ export function useCalendarLogic() {
     }
   }, []);
 
-  const saveExchangeEvent = useCallback(async (cal: CalendarConfig, payload: CreateEventPayload, sourceEvent?: CalendarEvent, updateSeries = false): Promise<string | undefined> => {
+  const saveExchangeEvent = useCallback(async (cal: CalendarConfig, payload: CreateEventPayload, sourceEvent?: CalendarEvent, updateSeries = false, moveOnly = false): Promise<string | undefined> => {
     if (!cal.exchangeAccountId) throw new Error('Compte Exchange introuvable');
     const token = await getExchangeToken(cal.exchangeAccountId);
     if (!token) throw new Error(i18n.t('calendarPage.invalidToken'));
@@ -272,6 +273,15 @@ export function useCalendarLogic() {
     if (sourceEvent?.sourceId) {
       const [itemId, changeKey] = sourceEvent.sourceId.split('|');
       await queryClient.cancelQueries({ queryKey: CALENDAR_KEYS.events(cal.id) });
+      if (moveOnly) {
+        await moveExchangeEvent(sourceEvent, payload, updateSeries,
+          () => fetchEWSItem(cal, token, itemId, sourceEvent.start, sourceEvent.end, false),
+          key => exchangeCalendarApi.update({
+            accessToken: token, itemId, changeKey: key, start: payload.start, end: payload.end,
+            isAllDay: payload.isAllday, updateSeries, originalStart: updateSeries ? sourceEvent.start : undefined,
+          }));
+        return sourceEvent.seriesId;
+      }
       await exchangeCalendarApi.update({
         accessToken: token,
         itemId,
@@ -343,7 +353,7 @@ export function useCalendarLogic() {
     return null;
   }, [calendars, getExchangeToken, getValidToken]);
 
-  const handleSaveEvent = useCallback(async (payload: CreateEventPayload, sourceEvent?: CalendarEvent, recurringScope?: 'this' | 'future') => {
+  const handleSaveEvent = useCallback(async (payload: CreateEventPayload, sourceEvent?: CalendarEvent, recurringScope?: 'this' | 'future', moveOnly = false) => {
     const cal = calendars.find((c) => c.id === payload.calendarId);
     if (!cal) throw new Error(i18n.t('calendarPage.calendarNotFound'));
     if (sourceEvent?.readOnly || sourceEvent?.isTask || !isCalendarWritable(cal)) throw new Error(i18n.t('sharedCalendars.readOnly'));
@@ -353,7 +363,7 @@ export function useCalendarLogic() {
       : sourceEvent;
     const doSave = () => {
       if (cal.type === 'nextcloud') return saveNextcloudEvent(cal, payload, sourceEvent, recurringScope === 'future');
-      if (cal.type === 'exchange') return saveExchangeEvent(cal, payload, sourceEvent, recurringScope === 'future');
+      if (cal.type === 'exchange') return saveExchangeEvent(cal, payload, sourceEvent, recurringScope === 'future', moveOnly);
       return saveGoogleEvent(cal, payload, seriesSourceEvent, recurringScope === 'future' ? sourceEvent?.start : undefined);
     };
     const doRefresh = async () => {
@@ -363,7 +373,10 @@ export function useCalendarLogic() {
     };
 
     if (sourceEvent) {
-      const optimistic: CalendarEvent = {
+      const optimistic: CalendarEvent = moveOnly ? {
+        ...sourceEvent, start: payload.start, end: payload.end, isAllday: payload.isAllday,
+        category: payload.isAllday ? 'allday' : 'time',
+      } : {
         ...sourceEvent,
         availability: payload.availability,
         sensitivity: payload.sensitivity,
@@ -386,11 +399,13 @@ export function useCalendarLogic() {
           if (payload.tagId) setEventTag(finalSeriesId, payload.tagId);
           else if (payload.tagId === null) removeEventTag(finalSeriesId);
         }
-        void doRefresh().finally(() => {
+        await doRefresh().catch(() => {}).finally(() => {
           setOptimisticUpdated((prev) => { const n = new Map(prev); n.delete(sourceEvent.id); return n; });
         });
       } catch (e) {
         setOptimisticUpdated((prev) => { const n = new Map(prev); n.delete(sourceEvent.id); return n; });
+        if (moveOnly || String(e).includes('ErrorIrresolvableConflict')) await doRefresh().catch(() => {});
+        if (String(e).includes('ErrorIrresolvableConflict')) throw new Error(i18n.t('calendarPage.moveConflict'));
         throw e;
       }
     } else {
@@ -694,7 +709,7 @@ export function useCalendarLogic() {
         }).finally(() => taskMoves.current.delete(originalEvent.id));
         return;
       }
-      if (!isEventEditable(originalEvent)) return;
+      if (!isEventEditable(originalEvent) || taskMoves.current.has(originalEvent.id)) return;
 
       const toISO = (d: unknown): string => {
         if (d instanceof Date) return d.toISOString();
@@ -733,6 +748,8 @@ export function useCalendarLogic() {
         attendees: originalEvent.attendees?.map((a) => ({ email: a.email, name: a.name, optional: a.optional })),
       };
 
+      taskMoves.current.add(originalEvent.id);
+      setTaskMoveErrors(previous => { const next = { ...previous }; delete next[originalEvent.calendarId]; return next; });
       void (async () => {
         let recurringScope: 'this' | 'future' | undefined;
         if (isEventRecurring(originalEvent)) {
@@ -740,8 +757,10 @@ export function useCalendarLogic() {
           if (scope === null) return;
           recurringScope = scope === 'all' ? 'future' : 'this';
         }
-        await handleSaveEvent(payload, originalEvent, recurringScope);
-      })();
+        await handleSaveEvent(payload, originalEvent, recurringScope, true);
+      })().catch(error => {
+        setTaskMoveErrors(previous => ({ ...previous, [originalEvent.calendarId]: error instanceof Error ? error.message : String(error) }));
+      }).finally(() => taskMoves.current.delete(originalEvent.id));
     },
     [events, calendars, ncRefresh, isEventEditable, isEventRecurring, askRecurringScope, handleSaveEvent]
   );

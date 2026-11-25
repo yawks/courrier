@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Bell, Info, Lock, Mail, Sun, Cloud, Rss, Plus, SlidersHorizontal, Server, Waypoints } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -24,6 +24,7 @@ import { MailContentRulesSection } from './config/MailContentRulesSection';
 import { SourcesSyncSection, ContactLogosSection } from './config/SourcesSyncSection';
 import { CalendarItem, GroupSection } from './config/ConfigShared';
 import { useConnectionIssues } from '../shared/store/ConnectionIssueStore';
+import type { CalendarConfig } from '../shared/types';
 
 const sectionIds = ['general', 'providers', 'mail', 'sync', 'security', 'about'] as const;
 type SectionType = typeof sectionIds[number];
@@ -82,6 +83,17 @@ export default function ConfigPage() {
 
   const icsCals = calendars.filter((c) => !c.type || c.type === 'ics');
   const nextcloudCals = calendars.filter((c) => c.type === 'nextcloud');
+
+  const nextcloudGroups = useMemo(() => {
+    const map = new Map<string, CalendarConfig[]>();
+    nextcloudCals.forEach((cal) => {
+      const key = `${cal.nextcloudUsername || ''}@${cal.nextcloudServerUrl || cal.url}`;
+      const list = map.get(key) ?? [];
+      list.push(cal);
+      map.set(key, list);
+    });
+    return Array.from(map.entries());
+  }, [nextcloudCals]);
 
   const googleGroups = accounts.map((account) => ({
     account,
@@ -290,23 +302,39 @@ export default function ConfigPage() {
                     icon={<Rss size={13} />}
                     onEdit={() => setEditModal({ type: 'ics' })}
                     caps={['calendar']}
+                    accountId="ics"
                   >
                     {icsCals.map((cal) => <CalendarItem key={cal.id} cal={cal} isDefault={defaultCalendarId === cal.id} onSetDefault={() => setDefaultCalendar(cal.id)} />)}
                   </GroupSection>
                 )}
 
                 {/* Nextcloud */}
-                {nextcloudCals.length > 0 && (
-                  <GroupSection
-                    title={t('config.sourceTypes.nextcloud')}
-                    providerLabel={t('config.sourceTypes.nextcloud')}
-                    icon={<Cloud size={13} />}
-                    onEdit={() => setEditModal({ type: 'nextcloud' })}
-                    caps={['calendar']}
-                  >
-                    {nextcloudCals.map((cal) => <CalendarItem key={cal.id} cal={cal} isDefault={defaultCalendarId === cal.id} onSetDefault={() => setDefaultCalendar(cal.id)} />)}
-                  </GroupSection>
-                )}
+                {nextcloudGroups.map(([key, cals]) => {
+                  const cal = cals[0];
+                  const title = cal.nextcloudUsername
+                    ? `${cal.nextcloudUsername}${cal.nextcloudServerUrl ? ` (${cal.nextcloudServerUrl})` : ''}`
+                    : (cal.nextcloudServerUrl || cal.url || t('config.sourceTypes.nextcloud'));
+                  return (
+                    <GroupSection
+                      key={key}
+                      title={title}
+                      providerLabel={t('config.sourceTypes.nextcloud')}
+                      icon={<Cloud size={13} />}
+                      onEdit={() => setEditModal({ type: 'nextcloud' })}
+                      caps={['calendar']}
+                      accountId={`nextcloud:${key}`}
+                    >
+                      {cals.map((c) => (
+                        <CalendarItem
+                          key={c.id}
+                          cal={c}
+                          isDefault={defaultCalendarId === c.id}
+                          onSetDefault={() => setDefaultCalendar(c.id)}
+                        />
+                      ))}
+                    </GroupSection>
+                  );
+                })}
                   </div>
                 )}
 

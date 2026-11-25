@@ -5,6 +5,7 @@ import { useExchangeAuth } from '../../shared/store/ExchangeAuthStore';
 import { useCalendars } from '../../features/calendar/store/CalendarStore';
 import { CalendarConfig, ExchangeAccount } from '../../shared/types';
 import { CapBadge } from './ConfigShared';
+import { SourceIconPicker } from './MailSourceIconPicker';
 
 export function ExchangeAccountManageModal({ account, existingCalendars, onClose }: {
   account: ExchangeAccount;
@@ -77,6 +78,13 @@ export function ExchangeAccountManageModal({ account, existingCalendars, onClose
                 </label>
               ))}
             </div>
+          </div>
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginBottom: 16 }}>
+            <SourceIconPicker
+              accountId={account.id}
+              accountColor={account.color}
+              accountTitle={account.displayName || account.email}
+            />
           </div>
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16 }}>
             <button

@@ -75,7 +75,7 @@
 }
 
 /* ── 3-panel body ──────────────────────────────── */
-.mail-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.mail-body { display: flex; flex: 1; min-height: 0; overflow: hidden; background: var(--bg); }
 
 /* ── Left panel: folders ───────────────────────── */
 .mail-sidebar {
@@ -2608,14 +2608,6 @@
   color: var(--text-muted);
 }
 
-.mail-body {
-  margin: 0 6px 6px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--bg);
-  box-shadow: 0 1px 3px rgb(22 27 29 / 8%);
-}
-
 .mail-sidebar {
   padding: 6px 8px 12px;
   background: var(--bg-sidebar);
@@ -2706,12 +2698,20 @@
 .mail-thread-list-panel { display: flex; flex-direction: column; min-width: 0; }
 .mail-thread-list-panel > .mail-thread-list-wrapper { height: auto; min-height: 0; flex: 1; }
 .mail-column-nav {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 4px 6px;
-  background: var(--bg-sidebar); color: var(--text-muted);
+  height: 54px;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  background: var(--bg-sidebar);
+  color: var(--text-muted);
+  box-sizing: border-box;
+  position: relative;
+  z-index: 3;
 }
-.mail-column-nav { position: relative; z-index: 3; }
 .mail-column-nav > .app-view-menu { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 78px); }
-.mail-column-nav .app-view-menu__trigger { max-width: 100%; margin: 0; gap: 3px; padding-inline: 2px; }
+.mail-column-nav .app-view-menu__trigger { max-width: 100%; margin: 0; gap: 3px; padding-inline: 4px; }
 .mail-column-nav .app-view-menu__trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mail-navigation-column { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .mail-navigation-column:focus-within { z-index: 2; }
@@ -3184,6 +3184,11 @@
   background: var(--bg);
 }
 .mail-collapsed-bar strong { color: var(--text); font-weight: 600; }
+.mail-collapsed-bar__unread {
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  background: color-mix(in srgb, var(--primary) 16%, var(--bg));
+  color: var(--text); font-size: calc(12px * var(--font-scale, 1)); font-weight: 600;
+}
 .mail-reader-type {
   display: inline-block; margin-inline-start: 8px; vertical-align: middle;
   padding: 2px 7px; border-radius: 6px; background: var(--bg-hover);

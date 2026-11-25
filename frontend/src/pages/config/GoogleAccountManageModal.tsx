@@ -6,6 +6,7 @@ import { useCalendars } from '../../features/calendar/store/CalendarStore';
 import { listCalendars } from '../../features/calendar/utils/googleCalendarApi';
 import { CalendarConfig, GoogleAccount } from '../../shared/types';
 import { CapBadge, DEFAULT_COLORS } from './ConfigShared';
+import { SourceIconPicker } from './MailSourceIconPicker';
 
 interface GoogleCalEntry {
   id: string;
@@ -158,6 +159,14 @@ export function GoogleAccountManageModal({ account, existingCalendars, onClose }
                 </label>
               ))}
             </div>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginBottom: 16 }}>
+            <SourceIconPicker
+              accountId={account.id}
+              accountColor={account.color}
+              accountTitle={account.name || account.email}
+            />
           </div>
 
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16 }}>
