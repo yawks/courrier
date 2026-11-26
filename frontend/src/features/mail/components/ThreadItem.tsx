@@ -283,6 +283,9 @@ export function ThreadItem({ thread, isSelected, isChecked, selectionActive, onL
     >
       <div
         className={`mail-thread-item__avatar ${(isHovered || isChecked) ? 'mail-thread-item__avatar--checkbox' : ''}`}
+        onMouseDown={e => {
+          if (e.button === 0 && e.shiftKey) e.preventDefault();
+        }}
         onClick={e => {
           if (touchInput.current || isMobile()) {
             e.stopPropagation();
