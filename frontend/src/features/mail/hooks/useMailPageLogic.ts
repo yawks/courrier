@@ -525,6 +525,11 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
   const [loadingAttachmentId, setLoadingAttachmentId] = useState<string | null>(null);
   const [composerRestoreData, setComposerRestoreData] = useState<ComposerRestoreData | null>(null);
   const [composingDraftItemId, setComposingDraftItemId] = useState<string | null>(null);
+  const cancelledSendRestoreRef = useRef<{
+    conversationId: string | null;
+    folder: Folder;
+    data: ComposerRestoreData;
+  } | null>(null);
 
   // ── Draft-reply map: conversationId → saved draft data ──────────────────────
   // Stored in localStorage so drafts survive page reloads.
@@ -583,6 +588,13 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
   // conversation doesn't immediately re-open the composer.
   useEffect(() => {
     const convId = selectedThread?.conversation_id ?? null;
+    const cancelledSend = cancelledSendRestoreRef.current;
+    cancelledSendRestoreRef.current = null;
+    if (cancelledSend?.conversationId === convId && cancelledSend.folder === selectedFolder) {
+      setComposerRestoreData(cancelledSend.data);
+      setComposingDraftItemId(cancelledSend.data.draftItemId ?? null);
+      return;
+    }
     if (selectedFolder === 'drafts' || !convId) {
       setComposerRestoreData(null);
       setComposingDraftItemId(null);
@@ -617,6 +629,8 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
   const hasRestoreDraft = !!composerRestoreData && composerRestoreData.isNewMessage === false;
   useEffect(() => {
     if (!hasRestoreDraft) return;
+    // Undo-send already has the exact parent and reply/forward mode.
+    if (composerRestoreData?.replyingToMsg) return;
     const msgs = conversationQuery.data ?? [];
     const lastMsg = msgs.filter((m: MailMessage) => !m.is_draft).slice(-1)[0] ?? null;
     if (!lastMsg) return;
@@ -1436,24 +1450,48 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     }, 10_000);
 
     const cancel = () => {
-      if (sending) return;
+      if (sending || cancelled) return;
       cancelled = true;
       clearTimeout(timerId);
       removeOptimistic();
       draftRollback?.();
       setActionToast(null);
+      const restored = { ...restoreData, fromAccountId: accountId };
+      cancelledSendRestoreRef.current = {
+        conversationId: restoreData.isNewMessage ? null : selectedThread?.conversation_id ?? null,
+        folder: selectedFolder,
+        data: restored,
+      };
+      setSelectedAccountId(selectedAccountId);
+      setSelectedFolder(selectedFolder);
+      setSelectedFolderAccountId(selectedFolderAccountId);
+      setSelectedThread(restoreData.isNewMessage ? null : selectedThread);
+      setComposerRestoreData(restored);
+      setComposingDraftItemId(draftItemId ?? null);
+      setComposingAccountId(accountId);
+      setReplyingTo(restoreData.replyingToMsg);
+      setReplyMode(replyMode);
       setComposing(restoreData.isNewMessage);
     };
 
     setActionToast({ label: t('mail.sending', 'En cours d\'envoi…'), onCancel: cancel });
+    cancelledSendRestoreRef.current = null;
+    setComposerRestoreData(null);
+    setComposingDraftItemId(null);
     setReplyingTo(null);
     setComposing(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allProviders, resolveProvider, selectedThread, selectedAccountId, allMailAccounts, mutations, t, queryClient, selectedFolder]);
+  }, [allProviders, resolveProvider, selectedThread, selectedAccountId, allMailAccounts, mutations, t, queryClient, selectedFolder, selectedFolderAccountId, replyMode]);
 
   const cancelSend = useCallback(() => {
     if (actionToast?.onCancel) actionToast.onCancel();
   }, [actionToast]);
+
+  const clearComposerRestore = useCallback(() => {
+    cancelledSendRestoreRef.current = null;
+    setComposerRestoreData(null);
+    setComposingDraftItemId(null);
+  }, []);
 
   const handleSaveDraft = useCallback((
     accountId: string | undefined,
@@ -1581,7 +1619,7 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     threadsLoadingMore, hasMoreThreads, threadTotalCount, selectedThread,
     messages, messagesLoading, messagesFetching, replyingTo, replyMode, composing, composingAccountId,
     contacts, contactBackfillStatus, error, deleteToast, downloadToast, actionToast,
-    selectedThreadIds, composerRestoreData, composingDraftItemId, sidebarCollapsed,
+    selectedThreadIds, composerRestoreData, composingDraftItemId, clearComposerRestore, sidebarCollapsed,
     sidebarWidth, threadListWidth, snoozedMap, isInSnoozedFolder, isInSpamFolder, allFolders,
     allAccountFolders, folderUnreadCounts, allAccountsUnreadCounts: allFoldersQuery.mergedCounts, sidebarDynamicFolders, attachmentPreview, loadingAttachmentId,
     selectAccount, selectFolder, adoptNotificationInboxContext, setComposing, setComposingAccountId,

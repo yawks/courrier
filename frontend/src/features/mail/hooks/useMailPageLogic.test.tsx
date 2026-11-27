@@ -23,6 +23,77 @@ vi.mock('./useMailMutations', () => ({ useMailMutations: () => ({ sendMail: f.se
 vi.mock('./useMailQueries', async importOriginal => ({ ...await importOriginal<typeof import('./useMailQueries')>(), useMailFolders: () => f.folderQuery, useAllAccountFolders: () => f.folders, useMailThreads: () => f.query, useAllAccountThreads: () => f.query, useMailConversation: (...args: unknown[]) => { f.conversation(...args); return f.query; }, useMailSearch: () => f.query, useAllAccountSearch: () => f.query, useAllAccountIdentities: () => f.empty }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+for (const mode of ['new', 'reply', 'replyAll', 'forward'] as const) {
+  for (const navigateAway of [false, true]) {
+    it(`restores the full ${mode} after undo-send${navigateAway ? ' after navigation' : ''}`, async () => {
+      vi.useFakeTimers();
+      f.send.mockReset().mockResolvedValue(undefined);
+      const client = new QueryClient();
+      const root = createRoot(document.createElement('div'));
+      let logic!: ReturnType<typeof useMailPageLogic>;
+      function Harness() { logic = useMailPageLogic(); return null; }
+      const parent = { item_id: 'original-parent', message_id: '<parent@example.com>', attachments: [], to_recipients: [], cc_recipients: [] };
+      const restored: ComposerRestoreData = {
+        isNewMessage: mode === 'new', isForward: mode === 'forward',
+        toRecipients: [{ email: 'to@example.com', name: 'To' }],
+        ccRecipients: [{ email: 'cc@example.com' }],
+        bccRecipients: [{ email: 'bcc@example.com' }],
+        subject: 'Edited subject', body: '<p>My exact reply</p>',
+        attachments: [{ name: 'note.txt', contentType: 'text/plain', size: 3, data: 'YWJj' }],
+        showCc: true, showBcc: true,
+        replyingToMsg: mode === 'new' ? null : parent as never,
+        fromAccountId: 'account', fromIdentityId: 'chosen-identity',
+        draftItemId: 'existing-draft',
+      };
+      const previousData = f.query.data;
+      try {
+        await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+        await act(async () => logic.selectAccount('account'));
+        await act(async () => logic.setSelectedThread({ conversation_id: 'original', accountId: 'account' } as never));
+        await act(async () => {
+          if (mode !== 'new') logic.setReplyMode(mode);
+          logic.setReplyingTo(restored.replyingToMsg);
+        });
+        await act(async () => logic.scheduleSend(
+          ['to@example.com'], ['cc@example.com'], ['bcc@example.com'],
+          restored.subject, restored.body, restored, restored.attachments,
+        ));
+        const undo = logic.actionToast!.onCancel!;
+        expect(logic.replyingTo).toBeNull();
+        if (navigateAway) {
+          await act(async () => logic.selectFolder('sentitems'));
+          await act(async () => logic.setSelectedThread({ conversation_id: 'other', accountId: 'account' } as never));
+        }
+        // Loaded messages must not replace the actual parent or reset forward/reply-all.
+        f.query.data = [{ ...parent, item_id: 'newer-message' }] as never[];
+        await act(async () => vi.advanceTimersByTimeAsync(9000));
+        await act(async () => undo());
+        expect(logic.composerRestoreData).toEqual(restored);
+        expect(logic.composing).toBe(mode === 'new');
+        expect(logic.composingAccountId).toBe('account');
+        expect(logic.composingDraftItemId).toBe('existing-draft');
+        expect(logic.selectedFolder).toBe('inbox');
+        expect(logic.selectedThread?.conversation_id ?? null).toBe(mode === 'new' ? null : 'original');
+        expect(logic.replyingTo).toEqual(restored.replyingToMsg);
+        if (mode !== 'new') expect(logic.replyMode).toBe(mode);
+        expect(logic.messages.some(message => message.item_id.startsWith('__optimistic__'))).toBe(false);
+        expect(logic.actionToast).toBeNull();
+        await act(async () => { undo(); await vi.advanceTimersByTimeAsync(20_000); });
+        expect(f.send).not.toHaveBeenCalled();
+        await act(async () => logic.clearComposerRestore());
+        expect(logic.composerRestoreData).toBeNull();
+        expect(logic.composingDraftItemId).toBeNull();
+      } finally {
+        f.query.data = previousData;
+        await act(async () => root.unmount());
+        client.clear();
+        vi.clearAllTimers();
+        vi.useRealTimers();
+      }
+    });
+  }
+}
+
 for (const outcome of ['undo', 'failure', 'success'] as const) {
   it(`keeps a pending deletion hidden across account tabs until ${outcome}`, async () => {
     vi.useFakeTimers();

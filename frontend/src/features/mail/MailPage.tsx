@@ -66,7 +66,7 @@ export default function MailApp() {
     threads, threadsLoading, threadsRefreshing, threadsLoadingMore, threadTotalCount, selectedThread,
     messages, messagesLoading, messagesFetching, replyingTo, replyMode, composing, composingAccountId,
     contacts, contactBackfillStatus, error, deleteToast, downloadToast, actionToast,
-    selectedThreadIds, composerRestoreData, composingDraftItemId, sidebarCollapsed,
+    selectedThreadIds, composerRestoreData, composingDraftItemId, clearComposerRestore, sidebarCollapsed,
     sidebarWidth, threadListWidth, snoozedMap, isInSnoozedFolder, isInSpamFolder, allFolders,
     allAccountFolders, folderUnreadCounts, allAccountsUnreadCounts, sidebarDynamicFolders, attachmentPreview, loadingAttachmentId,
     selectAccount, selectFolder, adoptNotificationInboxContext, setComposing, setComposingAccountId,
@@ -444,8 +444,8 @@ export default function MailApp() {
   // Sync selected identity when the identity list changes (account switch or initial load)
   useEffect(() => {
     const primary = accountIdentities.find(i => !i.mayDelete) ?? accountIdentities[0];
-    setSelectedIdentityId(primary?.id ?? '');
-  }, [accountIdentities]);
+    setSelectedIdentityId(composerRestoreData?.fromIdentityId ?? primary?.id ?? '');
+  }, [accountIdentities, composerRestoreData?.fromIdentityId]);
 
   // In all-mode, switching identity also switches the active composing account
   const handleIdentityChange = (id: string) => {
@@ -491,6 +491,7 @@ export default function MailApp() {
   }, [location.state, allMailAccounts]);
 
   const startNewMessage = () => {
+    clearComposerRestore();
     const savedShare = vault.read<ComposerRestoreData | null>(sharedDraftKey, null);
     sharedDraftActiveRef.current = Boolean(savedShare);
     setNewRecipientsDraft(savedShare);
@@ -1196,6 +1197,7 @@ export default function MailApp() {
                     replyingToMsg: null,
                     fromAccountId: composingAccountId || undefined,
                     fromIdentityId,
+                    draftItemId: composingDraftItemId ?? undefined,
                   }, attachments, sendAt, isShared ? () => {
                     vault.write(sharedDraftKey, null);
                     sharedDraftActiveRef.current = false;
