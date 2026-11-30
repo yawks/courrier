@@ -55,7 +55,12 @@
 .mail-account-tabs {
   display: flex; flex-direction: column; align-items: center;
   flex-shrink: 0; min-height: 0;
-  width: 54px; background: var(--bg-sidebar);
+  width: 54px;
+  background: color-mix(in srgb, var(--text) 4%, var(--bg-sidebar));
+  border-right: 1px solid var(--border);
+}
+[data-theme="dark"] .mail-account-tabs {
+  background: var(--bg-sidebar);
 }
 .mail-account-tabs__accounts {
   display: flex; flex: 1; min-height: 0; width: 100%; flex-direction: column; align-items: center;
@@ -66,25 +71,38 @@
 }
 .mail-account-tabs__utilities .btn-icon { width: 44px; height: 44px; }
 .mail-account-tab {
+  --account-accent: var(--mail-account-color, var(--primary));
+  --account-ink: color-mix(in srgb, var(--account-accent) 35%, var(--text));
   position: relative;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 3px;
-  width: 36px; height: 36px; flex-shrink: 0;
-  padding: 0; border: none; border-radius: 10px;
-  background: color-mix(in srgb, var(--mail-account-color, var(--primary)) 24%, var(--bg-sidebar)); color: var(--text);
-  font-size: calc(14px * var(--font-scale, 1)); font-weight: 650; cursor: pointer;
-  line-height: 1; transition: background 0.12s, color 0.12s;
+  width: 44px; height: 44px; flex-shrink: 0;
+  padding: 0; border: none; border-radius: 12px;
+  background: transparent; color: var(--account-ink);
+  font-size: calc(16px * var(--font-scale, 1)); font-weight: 700; cursor: pointer;
+  line-height: 1; transition: background 0.12s;
   overflow: visible;
 }
-.mail-account-tab:hover { background: color-mix(in srgb, var(--mail-account-color, var(--primary)) 40%, var(--bg-sidebar)); }
+.mail-account-tab > svg {
+  width: 22px; height: 22px; stroke-width: 2;
+}
+.mail-account-tab:hover { background: var(--bg-hover); }
 .mail-account-tab--active {
-  background: color-mix(in srgb, var(--primary) 35%, var(--bg-sidebar));
-  box-shadow: 0 0 0 2px var(--bg-sidebar), 0 0 0 4px var(--primary);
+  background: color-mix(in srgb, var(--text) 12%, var(--bg-sidebar));
+}
+.mail-account-tab--active:hover {
+  background: color-mix(in srgb, var(--text) 16%, var(--bg-sidebar));
+}
+.mail-account-tabs .mail-account-tab:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}
+[data-theme="dark"] .mail-account-tab {
+  --account-ink: color-mix(in srgb, var(--account-accent) 40%, var(--text));
 }
 .mail-account-tab__badge {
-  position: absolute; top: -5px; right: -5px;
+  position: absolute; top: -2px; right: -2px;
   border-radius: 10px;
-  background: var(--primary); border: 1px solid var(--bg-sidebar); color: var(--bg);
+  background: var(--border); border: 1px solid var(--bg-sidebar); color: var(--text);
   font-size: calc(9px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1;
