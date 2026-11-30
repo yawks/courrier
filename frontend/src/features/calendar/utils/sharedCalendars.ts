@@ -41,8 +41,15 @@ export interface SharedDiscovery { calendars: SharedCalendarChoice[]; limited: b
 export function sameCalendar(left: Omit<CalendarConfig, 'id'>, right: Omit<CalendarConfig, 'id'>): boolean {
   if (left.type !== right.type) return false;
   if (left.type === 'google') return left.googleAccountId === right.googleAccountId && left.googleCalendarId === right.googleCalendarId;
-  if (left.type === 'exchange') return left.exchangeAccountId === right.exchangeAccountId && left.exchangeFolderId === right.exchangeFolderId
-    && (left.shared?.ownerEmail ?? left.ownerEmail)?.toLowerCase() === (right.shared?.ownerEmail ?? right.ownerEmail)?.toLowerCase();
+  if (left.type === 'exchange') {
+    // Older personal calendars may omit ownerEmail; EWS then uses the account's
+    // own mailbox. Folder IDs remain opaque and must not be case-normalized.
+    const mailbox = (cal: Omit<CalendarConfig, 'id'>) =>
+      (cal.shared?.ownerEmail ?? cal.ownerEmail ?? cal.exchangeAccountId)?.trim().toLowerCase();
+    return !!left.exchangeAccountId && left.exchangeAccountId === right.exchangeAccountId
+      && (left.exchangeFolderId || undefined) === (right.exchangeFolderId || undefined)
+      && mailbox(left) === mailbox(right);
+  }
   return left.url.replace(/\/$/, '') === right.url.replace(/\/$/, '');
 }
 

@@ -16,7 +16,10 @@ type Action =
 function reducer(state: CalendarConfig[], action: Action): CalendarConfig[] {
   switch (action.type) {
     case 'ADD':
-      return state.some(cal => action.payload.shared && sameCalendar(cal, action.payload)) ? state : [...state, action.payload];
+      // Reconnecting Exchange refreshes credentials, not the calendar's local
+      // identity or presentation settings. Also guard repeated auth callbacks.
+      return state.some(cal => (action.payload.shared || action.payload.type === 'exchange')
+        && sameCalendar(cal, action.payload)) ? state : [...state, action.payload];
     case 'REMOVE':
       return state.filter((c) => c.id !== action.payload && c.shared?.sourceCalendarId !== action.payload);
     case 'TOGGLE':

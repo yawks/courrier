@@ -6,6 +6,7 @@ import { useCalendars } from '../../features/calendar/store/CalendarStore';
 import { CalendarConfig, ExchangeAccount } from '../../shared/types';
 import { CapBadge } from './ConfigShared';
 import { SourceIconPicker } from './MailSourceIconPicker';
+import { sameCalendar } from '../../features/calendar/utils/sharedCalendars';
 
 export function ExchangeAccountManageModal({ account, existingCalendars, onClose }: {
   account: ExchangeAccount;
@@ -28,6 +29,8 @@ export function ExchangeAccountManageModal({ account, existingCalendars, onClose
   const accountCals = existingCalendars.filter(
     (c) => c.type === 'exchange' && c.exchangeAccountId === account.id
   );
+  const duplicateIds = new Set(accountCals.filter(cal =>
+    accountCals.some(other => other.id !== cal.id && sameCalendar(cal, other))).map(cal => cal.id));
 
   const handleDisconnect = () => {
     accountCals.forEach((c) => removeCalendar(c.id));
@@ -55,10 +58,19 @@ export function ExchangeAccountManageModal({ account, existingCalendars, onClose
             <div style={{ fontSize: 'calc(13px * var(--font-scale, 1))', color: 'var(--text-muted)', marginBottom: 12 }}>
               {t('config.exchangeConnectedCalendars')}
             </div>
+            {duplicateIds.size > 0 && <p className="config-exchange-duplicate-help">{t('config.exchangeDuplicateHelp')}</p>}
             {accountCals.map((cal) => (
-              <div key={cal.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0' }}>
+              <div key={cal.id} className="config-exchange-calendar-row">
                 <span style={{ width: 12, height: 12, borderRadius: '50%', background: cal.color, flexShrink: 0, display: 'inline-block' }} />
-                <span style={{ fontSize: 'calc(14px * var(--font-scale, 1))' }}>{cal.name}</span>
+                <span className="config-exchange-calendar-name">{cal.name}</span>
+                {duplicateIds.has(cal.id) && <button
+                  type="button"
+                  className="btn-ghost config-exchange-remove-duplicate"
+                  aria-label={t('config.exchangeRemoveDuplicateNamed', { name: cal.name })}
+                  onClick={() => removeCalendar(cal.id)}
+                >
+                  <Trash2 size={15} aria-hidden="true" /> {t('config.exchangeRemoveDuplicate')}
+                </button>}
               </div>
             ))}
           </div>
