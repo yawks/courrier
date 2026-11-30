@@ -590,6 +590,7 @@
     text-decoration: none;
   }
   .mail-thread-toolbar { display: none; }
+  .mail-thread-toolbar--filtered .mail-thread-toolbar__checkbox { display: none; }
   .native-android .mail-delete-toast {
     bottom: calc(68px + env(safe-area-inset-bottom));
     box-sizing: border-box;

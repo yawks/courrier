@@ -75,7 +75,8 @@
 }
 
 /* ── 3-panel body ──────────────────────────────── */
-.mail-body { display: flex; flex: 1; min-height: 0; overflow: hidden; background: var(--bg); }
+/* Only the individual panes should scroll, including when the editor reveals the caret. */
+.mail-body { display: flex; flex: 1; min-height: 0; overflow: clip; background: var(--bg); }
 
 /* ── Left panel: folders ───────────────────────── */
 .mail-sidebar {
@@ -2153,8 +2154,7 @@
 
 /* ── Composer attachment panel ──────────────────── */
 .mail-composer-attachments {
-  display: flex; flex-wrap: wrap; gap: 10px;
-  padding: 10px 16px 0;
+  padding-inline: 16px;
 }
 .mail-composer-att-card {
   position: relative;
@@ -2538,12 +2538,6 @@
 .mail-search-suggestion:hover,
 .mail-search-suggestion--active { background: var(--bg-hover); }
 
-/* Thread list toolbar — result count in search mode */
-.mail-thread-toolbar__search-count {
-  margin-left: 8px;
-  font-size: calc(11px * var(--font-scale, 1)); font-weight: 500;
-  color: var(--text-muted); opacity: 0.7;
-}
 
 /* ── Mail workspace surfaces ─────────────────────── */
 .mail-app {
@@ -2751,6 +2745,24 @@
 
 .mail-thread-toolbar {
   justify-content: space-between;
+}
+.mail-thread-toolbar.mail-thread-toolbar--filtered {
+  display: flex; justify-content: flex-start; gap: 12px;
+  height: auto; min-height: 48px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg));
+  box-shadow: inset 3px 0 var(--primary);
+}
+.mail-thread-toolbar--filtered .mail-actions-dropdown { margin-left: 0; }
+.mail-thread-toolbar__search-count,
+.mail-thread-toolbar--filtered .mail-thread-toolbar__filter-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: calc(13px * var(--font-scale, 1)); font-weight: 600; color: var(--text);
+}
+.mail-thread-toolbar--filtered .mail-thread-toolbar__filter-btn { min-height: 44px; }
+.mail-thread-toolbar--filtered svg { flex-shrink: 0; }
+.mail-thread-toolbar__count {
+  border-radius: 1em; padding: 2px 8px;
+  background: var(--bg); font-variant-numeric: tabular-nums;
 }
 
 .mail-thread-toolbar__checkbox {

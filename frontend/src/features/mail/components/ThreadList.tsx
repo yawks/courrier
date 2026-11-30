@@ -1,6 +1,6 @@
 import { Fragment, forwardRef, useState, useEffect, useRef, useImperativeHandle } from 'react';
 import { MailThread } from '../types';
-import { RefreshCw, SearchX, Inbox, X } from 'lucide-react';
+import { ListFilter, RefreshCw, Search, SearchX, Inbox, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ThreadItem } from './ThreadItem';
 import { Capacitor } from '@capacitor/core';
@@ -287,7 +287,7 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
     }) : [];
 
     const toolbar = (
-      <div className="mail-thread-toolbar">
+      <div className={`mail-thread-toolbar${isSearchMode || filter === 'unread' ? ' mail-thread-toolbar--filtered' : ''}`}>
         <input
           type="checkbox"
           className="mail-thread-toolbar__checkbox"
@@ -296,23 +296,27 @@ export const ThreadList = forwardRef<HTMLDivElement, ThreadListProps>(
           aria-label={t('mail.selectAll', 'Select all')}
         />
         {isSearchMode ? (
-          <span className="mail-thread-toolbar__search-count">
-            {t('mail.search.results', '{{count}} result(s)', { count: threads.length })}
+          <span className="mail-thread-toolbar__search-count" role="status">
+            <Search size={16} aria-hidden="true" />
+            {t('mail.search.resultsHeading')}
+            {!loading && <span className="mail-thread-toolbar__count">{threads.length}</span>}
           </span>
         ) : (
           <div className="mail-actions-dropdown">
             <button
               className="btn-icon--labeled mail-thread-toolbar__filter-btn"
+              aria-expanded={filterOpen}
               onClick={() => setFilterOpen(o => !o)}
             >
-              {filter === 'unread' ? t('mail.filterUnread', 'Unread') : t('mail.filterAll', 'All mail')}
+              {filter === 'unread' && <ListFilter size={16} aria-hidden="true" />}
+              {filter === 'unread' ? t('mail.filterUnreadOnly') : t('mail.filterAll', 'All mail')}
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none" style={{ opacity: 0.5 }}>
                 <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
             </button>
             {filterOpen && (
               <>
-                <button type="button" aria-label="Close" className="mail-thread-toolbar__overlay" onClick={() => setFilterOpen(false)} />
+                <button type="button" aria-label={t('common.close')} className="mail-thread-toolbar__overlay" onClick={() => setFilterOpen(false)} />
                 <div className="mail-actions-menu">
                   <button
                     className={`mail-actions-menu__item${filter === 'all' ? ' mail-actions-menu__item--active' : ''}`}

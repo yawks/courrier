@@ -36,7 +36,7 @@ export function ComposerAttachmentPanel({ attachments, onRemove }: ComposerAttac
   if (attachments.length === 0) return null;
   return (
     <>
-      <div className="mail-attachments">
+      <div className="mail-attachments mail-composer-attachments">
         {attachments.map((att, idx) => (
           <div key={idx} className="mail-view-att-card" title={att.name}>
             <div className="mail-view-att-card__icon">

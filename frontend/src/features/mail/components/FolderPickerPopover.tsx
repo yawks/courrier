@@ -203,6 +203,8 @@ export function FolderPickerPopover({ folders, onSelect, onClose, currentFolderI
         <input
           ref={inputRef}
           className="folder-picker__search-input"
+          spellCheck={false}
+          autoCorrect="off"
           placeholder={t('mail.folders.search')}
           value={search}
           onChange={e => setSearch(e.target.value)}
