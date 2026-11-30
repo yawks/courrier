@@ -142,6 +142,7 @@ function threadPage(accountId: string, folder: Folder, provider: MailProvider | 
 export function useMailThreads(accountId: string, folder: Folder, provider: MailProvider | null, limit = 50, offset = 0, unreadInbox = false) {
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     ...threadPage(accountId, folder, provider, limit, offset, unreadInbox),
+    ...(unreadInbox && provider?.listUnreadInboxThreads ? { staleTime: 0 } : {}),
     select: folder === 'sentitems' ? hideSentUnread : undefined,
     enabled: !!provider,
     refetchOnMount: platform.isNativeAndroid ? 'always' : true,
@@ -164,6 +165,7 @@ export function useAllAccountThreads(folder: Folder, accounts: { id: string; pro
   const results = useQueries({
     queries: accounts.map((acc) => ({
       ...threadPage(acc.id, folder, acc.provider, limit, offset, unreadInbox),
+      ...(unreadInbox && acc.provider?.listUnreadInboxThreads ? { staleTime: 0 } : {}),
       enabled: enabled && !!acc.provider,
       refetchOnMount: platform.isNativeAndroid ? 'always' : true,
       refetchInterval: 60 * 1000,

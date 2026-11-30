@@ -339,9 +339,14 @@ export class GmailMailProvider implements MailProvider {
       const body = await res.text().catch(() => '');
       throw Object.assign(new Error(`Gmail API ${res.status}: ${body.slice(0, 300)}`), { status: res.status });
     }
-    // 204 No Content
-    if (res.status === 204) return undefined as T;
-    return res.json() as Promise<T>;
+    // batchModify has an empty success body (also with HTTP 200). Parsing
+    // it as JSON rolls back an already-confirmed read/unread change locally.
+    const read = (options?.method ?? 'GET') === 'GET';
+    if (!read && (res.status === 204 || path === '/users/me/messages/batchModify')) return undefined as T;
+    if (read && res.status === 204) throw new Error('Gmail API: empty response');
+    const value = await res.json();
+    if (read && value == null) throw new Error('Gmail API: empty response');
+    return value as T;
   }
 
   private gPost<T>(token: string, path: string, body: unknown): Promise<T> {
@@ -379,7 +384,23 @@ export class GmailMailProvider implements MailProvider {
     return this.listThreads(folder, maxCount, offset, true);
   }
 
-  listUnreadInboxThreads(limit: number, offset: number) {
+  async listUnreadInboxThreads(limit: number, offset: number) {
+    const token = await this.token();
+    // Labels apply to messages, not entire conversations. For small inbox
+    // unread sets enumerate the same messages counted by the Inbox badge.
+    const page = await this.gFetch<{ messages?: { id: string; threadId: string }[]; nextPageToken?: string }>(
+      token, '/users/me/messages?labelIds=INBOX&labelIds=UNREAD&maxResults=100&fields=messages(id,threadId),nextPageToken',
+    );
+    if (!page.nextPageToken) {
+      const counts = new Map<string, number>();
+      for (const { threadId } of page.messages ?? []) counts.set(threadId, 1 + (counts.get(threadId) ?? 0));
+      const rows = await Promise.all([...counts].slice(offset, offset + limit).map(async ([id, count]) => {
+        const row = await this.fetchThreadSummary(token, id, '', 'INBOX', false, undefined, false);
+        return row && { ...row, unread_count: count };
+      }));
+      return rows.filter((row): row is MailThread => row !== null);
+    }
+    // Large mailboxes paginate by conversation without enumerating all messages.
     return this.listThreads('inbox', limit, offset, false, true);
   }
 
@@ -476,6 +497,7 @@ export class GmailMailProvider implements MailProvider {
     folderLabel?: string,
     strict = false,
     version?: string,
+    background = true,
   ): Promise<MailThread | null> {
     const key = `${folderLabel ?? ''}:${threadId}`;
     const cached = this.summaries.get(key);
@@ -485,7 +507,7 @@ export class GmailMailProvider implements MailProvider {
         token,
         `/users/me/threads/${threadId}?format=metadata` +
           `&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date` +
-          `&metadataHeaders=To&metadataHeaders=Cc`, undefined, true,
+          `&metadataHeaders=To&metadataHeaders=Cc`, undefined, background,
       );
 
       const messages = thread.messages ?? [];

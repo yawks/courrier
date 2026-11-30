@@ -35,6 +35,7 @@ it('returns an empty page past the end instead of replaying the inbox', async ()
 
 it('asks Gmail for unread Inbox threads, including when resolving a later offset', async () => {
   const request = vi.mocked(gmailRequest)
+    .mockResolvedValueOnce(Response.json({ nextPageToken: 'more-unread-messages' }))
     .mockResolvedValueOnce(Response.json({ threads: [{ id: 'one' }], nextPageToken: 'next' }))
     .mockResolvedValueOnce(Response.json({ threads: [{ id: 'two' }] }))
     .mockResolvedValueOnce(Response.json({ messages: [{ labelIds: ['INBOX', 'UNREAD'] }, { labelIds: ['UNREAD'] }] }));
@@ -43,6 +44,28 @@ it('asks Gmail for unread Inbox threads, including when resolving a later offset
     expect(new URL(url).searchParams.getAll('labelIds')).toEqual(['INBOX', 'UNREAD']);
   }
   expect(rows).toMatchObject([{ conversation_id: 'two', unread_count: 1 }]);
+});
+
+it('groups the exact two unread Inbox messages even if thread metadata did not report their labels', async () => {
+  vi.mocked(gmailRequest)
+    .mockResolvedValueOnce(Response.json({ messages: [{ id: 'a', threadId: 't' }, { id: 'b', threadId: 't' }] }))
+    .mockResolvedValueOnce(Response.json({ messages: [{ id: 'a' }, { id: 'b' }] }));
+  const rows = await new GmailMailProvider('account', async () => 'token').listUnreadInboxThreads(50, 0);
+  expect(rows).toMatchObject([{ conversation_id: 't', unread_count: 2 }]);
+});
+
+it('accepts empty HTTP 200 responses to a read-state change without rolling it back', async () => {
+  vi.mocked(gmailRequest).mockResolvedValueOnce(new Response(null, { status: 200 }));
+  await expect(new GmailMailProvider('account', async () => 'token').markRead([{ item_id: 'a', change_key: '' }])).resolves.toBeUndefined();
+});
+
+it('distinguishes a missing unread page from a valid empty result', async () => {
+  vi.mocked(gmailRequest)
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({}));
+  const provider = new GmailMailProvider('account', async () => 'token');
+  await expect(provider.listUnreadInboxThreads(50, 0)).rejects.toThrow('Gmail API: empty response');
+  await expect(provider.listUnreadInboxThreads(50, 0)).resolves.toEqual([]);
 });
 
 it('follows a short Inbox page to the seven unread conversations on the next Gmail page', async () => {

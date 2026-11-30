@@ -271,7 +271,10 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
   useMailConversationReadSync(
     selectedThread?.accountId ?? selectedAccountId,
     selectedFolder,
-    isOptimisticThread ? undefined : selectedThread?.conversation_id,
+    // Gmail's detail includes messages outside the selected label. It can
+    // also predate a remote label-only change (same date and message count).
+    isOptimisticThread || (allProviders.get(selectedThread?.accountId ?? selectedAccountId) ?? provider)?.providerType === 'gmail'
+      ? undefined : selectedThread?.conversation_id,
     messages,
     messagesLoading || messagesFetching || !conversationQuery.isSuccess,
     rawThreads,
@@ -340,6 +343,50 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
 
   const previousFolderUnreadCountsRef = useRef(new Map<string, number>());
   useEffect(() => {
+    if (!unreadInbox) return;
+    const accounts = isAllMode ? unifiedFolderAccounts : [{ id: selectedAccountId, provider }];
+    for (const account of accounts) {
+      if (!account.provider || account.provider.listUnreadInboxThreads) continue;
+      // Local unread filters (notably Exchange) reuse the ordinary page:
+      // switching filter does not itself start either query.
+      void queryClient.invalidateQueries({ queryKey: MAIL_KEYS.folders(account.id), exact: true }, { cancelRefetch: false });
+      void queryClient.invalidateQueries({ queryKey: MAIL_KEYS.threads(account.id, 'inbox'), type: 'active' }, { cancelRefetch: false });
+    }
+  }, [unreadInbox, isAllMode, selectedAccountId, provider, unifiedFolderAccounts, queryClient]);
+  const repairedInboxRef = useRef<string>();
+  useEffect(() => {
+    const expected = folderUnreadCounts.inbox;
+    // On later pages older unread mail may legitimately be outside the
+    // viewport. Only compare a complete, settled Inbox (or unread result).
+    if (selectedFolder !== 'inbox' || searchQuery || threadOffset !== 0 || !expected) {
+      repairedInboxRef.current = undefined;
+      return;
+    }
+    if (threadsFetching || threadsLoading || hasMoreThreads || pendingRemovalIds.size) return;
+    if (!unreadInbox && (threadTotalCount === undefined || rawThreads.length < threadTotalCount)) return;
+    const actual = rawThreads.reduce((sum, row) => sum + row.unread_count, 0);
+    if (actual >= expected) {
+      repairedInboxRef.current = undefined;
+      return;
+    }
+    const key = JSON.stringify([selectedAccountId, unreadInbox, expected]);
+    if (repairedInboxRef.current === key) return;
+    repairedInboxRef.current = key;
+    // A restored badge can already say "2": no badge-change event will fire.
+    // Revalidate both sides once, without reloading or looping on disagreement.
+    const accounts = isAllMode ? unifiedFolderAccounts : [{ id: selectedAccountId, provider }];
+    for (const account of accounts) {
+      if (account.provider?.providerType !== 'gmail') continue;
+      void queryClient.invalidateQueries({ queryKey: MAIL_KEYS.folders(account.id), exact: true });
+      void queryClient.invalidateQueries({
+        queryKey: [...MAIL_KEYS.threads(account.id, 'inbox'), THREAD_PAGE_SIZE, 0, ...(unreadInbox ? ['unread'] : [])],
+        exact: true,
+      });
+    }
+  }, [folderUnreadCounts.inbox, selectedFolder, searchQuery, threadOffset, threadsFetching, threadsLoading,
+    hasMoreThreads, pendingRemovalIds, unreadInbox, threadTotalCount, rawThreads, selectedAccountId,
+    isAllMode, unifiedFolderAccounts, provider, queryClient, THREAD_PAGE_SIZE]);
+  useEffect(() => {
     const countKey = `${selectedAccountId}:${selectedFolder}`;
     const currentUnreadCount = folderUnreadCounts[selectedFolder];
     if (currentUnreadCount === undefined) return;
@@ -388,6 +435,7 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
   useEffect(() => {
     const threadErrors = isAllMode ? allThreadsQuery.errors : (threadsQuery.error ? [{ accountId: selectedAccountId, error: threadsQuery.error }] : []);
     const allErrors = [...threadErrors, ...allFoldersQuery.errors]
+      .filter(candidate => isAllMode || candidate.accountId === selectedAccountId)
       .filter(candidate => !isOfflineLikeError(candidate.error));
     const temporaryMessage = t('mail.temporaryServiceUnavailable');
     if (allErrors.length > 0) {
@@ -399,7 +447,9 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
       }
       setError(prev => prev === msg ? prev : msg);
     } else {
-      for (const account of allMailAccounts) clearConnectionIssue(account.id);
+      for (const account of allMailAccounts) {
+        if (isAllMode || account.id === selectedAccountId) clearConnectionIssue(account.id);
+      }
       setError(prev => prev === temporaryMessage ? null : prev);
     }
   }, [isAllMode, allThreadsQuery.errors, threadsQuery.error, allFoldersQuery.errors, t, selectedAccountId, allMailAccounts]);

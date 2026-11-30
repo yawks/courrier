@@ -6,10 +6,12 @@ import { expect, it, vi } from 'vitest';
 import { useMailPageLogic } from './useMailPageLogic';
 import type { ComposerRestoreData } from '../types';
 import { ALL_ACCOUNTS_ID } from '../utils';
+import { GmailMailProvider } from '../providers/GmailMailProvider';
 const f = vi.hoisted(() => ({ accounts: [{ id: 'account', email: 'sender@example.com', displayName: 'Sender' }], empty: [], conversation: vi.fn(), send: vi.fn(), trash: vi.fn(), remove: vi.fn(), move: vi.fn(), snooze: vi.fn(), folderQuery: { data: [] }, query: { data: [], errors: [], refetch: vi.fn() }, folders: { allAccountFolders: new Map(), allModeDynamicFolders: [], mergedCounts: {}, errors: [] }, t: (key: string) => key }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: f.t }) }));
 vi.mock('../../../shared/store/ExchangeAuthStore', () => ({ useExchangeAuth: () => ({ accounts: f.accounts, getValidToken: f.t }) }));
-vi.mock('../../../shared/store/GoogleAuthStore', () => ({ useGoogleAuth: () => ({ accounts: f.empty }) }));
+const googleAccounts = vi.hoisted(() => [] as { id: string; email: string; scopes?: string[] }[]);
+vi.mock('../../../shared/store/GoogleAuthStore', () => ({ useGoogleAuth: () => ({ accounts: googleAccounts, getValidToken: f.t }) }));
 vi.mock('../../../shared/store/ImapAuthStore', () => ({ useImapAuth: () => ({ accounts: f.empty }) }));
 vi.mock('../../../shared/store/JmapAuthStore', () => ({ useJmapAuth: () => ({ accounts: f.empty }) }));
 vi.mock('../../../shared/store/ThemeStore', () => ({ useTheme: () => ({ preference: 'light', setPreference: vi.fn() }) }));
@@ -476,6 +478,60 @@ it('continues a unified inbox at row 14 when the account reports 21 conversation
     expect(logic.hasMoreThreads).toBe(false);
   } finally {
     f.query.data = original;
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it('rechecks a Gmail unread list once when the badge is already two and never changes', async () => {
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const root = createRoot(document.createElement('div'));
+  let logic!: ReturnType<typeof useMailPageLogic>;
+  function Harness() { logic = useMailPageLogic('unread'); return null; }
+  const count = vi.spyOn(GmailMailProvider.prototype, 'getThreadCount').mockResolvedValue(2);
+  const original = f.folderQuery.data;
+  googleAccounts.push({ id: 'gmail', email: 'gmail@example.test' });
+  try {
+    f.folderQuery.data = [{ folder_id: 'INBOX', display_name: 'Inbox', unread_count: 2 }] as never[];
+    const render = () => act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+    await render();
+    await act(async () => logic.selectAccount('gmail'));
+    await render();
+    const repairs = invalidate.mock.calls.filter(([args]) => args?.exact && args.queryKey?.at(-1) === 'unread');
+    expect(repairs.map(([args]) => args?.queryKey)).toEqual([['mail', 'gmail', 'threads', 'inbox', 50, 0, 'unread']]);
+  } finally {
+    googleAccounts.pop();
+    count.mockRestore();
+    f.folderQuery.data = original;
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it('refreshes an Exchange badge and its active inbox on entering unread without surfacing another account’s error', async () => {
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const root = createRoot(document.createElement('div'));
+  let logic!: ReturnType<typeof useMailPageLogic>;
+  function Harness({ unread }: { unread: boolean }) { logic = useMailPageLogic(unread ? 'unread' : 'all'); return null; }
+  const oldErrors = f.folders.errors;
+  const original = f.folderQuery.data;
+  try {
+    f.folders.errors = [{ accountId: 'other', error: new Error('page.nextPageToken') }] as never[];
+    f.folderQuery.data = [{ folder_id: 'inbox', display_name: 'Inbox', unread_count: 1 }] as never[];
+    const render = (unread: boolean) => act(async () => root.render(<QueryClientProvider client={client}><Harness unread={unread} /></QueryClientProvider>));
+    await render(false);
+    invalidate.mockClear();
+    await render(true);
+    await render(true);
+    expect(invalidate.mock.calls.map(([args]) => args?.queryKey)).toEqual([
+      ['mail', 'account', 'folders'], ['mail', 'account', 'threads', 'inbox'],
+    ]);
+    expect(logic.error).toBeNull();
+  } finally {
+    f.folders.errors = oldErrors;
+    f.folderQuery.data = original;
     await act(async () => root.unmount());
     client.clear();
   }
