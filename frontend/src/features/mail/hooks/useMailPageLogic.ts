@@ -1362,7 +1362,7 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
       attachments: optimisticAttachments,
     };
 
-    const optimisticConversationId = restoreData.isNewMessage && !sendAt
+    const optimisticConversationId = sendAt ? undefined : restoreData.isNewMessage
       ? `__optimistic_thread__${optimisticId}`
       : conversationId;
 
@@ -1490,7 +1490,7 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
         }
         void queryClient.invalidateQueries({ queryKey: ['contact-index'] });
         void queryClient.invalidateQueries({ queryKey: ['contact-index-search'] });
-        if (conversationId) setTimeout(() => doPoll(1), 3000);
+        if (conversationId && !sendAt) setTimeout(() => doPoll(1), 3000);
         if (draftItemId) {
           try { await p.permanentlyDelete(draftItemId); } catch { /* ignore */ }
           queryClient.invalidateQueries({ queryKey: MAIL_KEYS.threads(accountId, 'drafts') });

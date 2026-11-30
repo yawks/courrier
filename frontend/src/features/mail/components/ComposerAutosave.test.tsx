@@ -7,7 +7,7 @@ import { MailComposer } from './MailComposer';
 import { NewMessageComposer } from './NewMessageComposer';
 
 const f = vi.hoisted(() => ({ change: (_html: string) => {}, send: () => {} }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'fr' } }) }));
 vi.mock('../../../shared/store/SignatureStore', () => ({
   useSignatures: () => ({ getSignature: () => '<p>Automatic signature</p>', signaturePosition: 'bottom' }),
   buildInitialHTMLWithSignature: (body: string, signature: string) => body + `<div data-courrier-sig="1">${signature}</div>`,
@@ -105,3 +105,53 @@ for (const kind of ['new', 'reply'] as const) {
     });
   });
 }
+
+describe('reply scheduled send', () => {
+  const restore: ComposerRestoreData = {
+    toRecipients: [{ email: 'to@example.test' }], ccRecipients: [], bccRecipients: [],
+    subject: 'Re: Meeting', body: '<p>My reply</p>', attachments: [],
+    showCc: false, showBcc: false, isNewMessage: false, replyingToMsg: null,
+  };
+
+  for (const mode of ['reply', 'replyAll', 'forward'] as const) {
+    it(`passes the selected delivery date and identity for ${mode}`, async () => {
+      const host = document.createElement('div');
+      const root = createRoot(host);
+      let finish!: () => void;
+      const send = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+      const save = vi.fn();
+      await act(async () => root.render(
+        <MailComposer contacts={[]} mode={mode} restoreData={restore}
+          selectedIdentityId="alias" scheduledSend={{ supported: true }}
+          onSend={send} onCancel={() => {}} onSaveDraft={save} />,
+      ));
+      await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="mail.scheduleSend"]')!.click());
+      await act(async () => host.querySelector<HTMLButtonElement>('.mail-actions-menu__item')!.click());
+      expect(send).toHaveBeenCalledOnce();
+      expect(send.mock.calls[0]).toEqual([
+        ['to@example.test'], [], [], restore.subject, restore.body, [], 'alias', expect.any(String),
+      ]);
+      const args = send.mock.calls[0] as unknown as unknown[];
+      expect(new Date(args[7] as string).getTime()).toBeGreaterThan(Date.now());
+      expect(host.querySelector<HTMLButtonElement>('[aria-label="mail.scheduleSend"]')!.disabled).toBe(true);
+      await act(async () => finish());
+      await act(async () => root.unmount());
+      expect(save).not.toHaveBeenCalled();
+    });
+  }
+
+  it('hides scheduling when unsupported and keeps immediate sending', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const send = vi.fn(async (..._args: unknown[]) => {});
+    await act(async () => root.render(
+      <MailComposer contacts={[]} restoreData={restore} scheduledSend={{ supported: false }}
+        onSend={send} onCancel={() => {}} />,
+    ));
+    expect(host.querySelector('[aria-label="mail.scheduleSend"]')).toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('.mail-send-button__main')!.click());
+    expect(send.mock.calls[0]?.[7]).toBeUndefined();
+    expect(send).toHaveBeenCalledOnce();
+    await act(async () => root.unmount());
+  });
+});

@@ -11,6 +11,8 @@ import { formatFullDate } from '../utils';
 import { formatEmailQuotesForEditor } from '../utils/emailQuoteParser';
 import { useSignatures, buildInitialHTMLWithSignature } from '../../../shared/store/SignatureStore';
 import { hasDraftText, useComposerDraft } from '../hooks/useComposerDraft';
+import type { MailProviderCapabilities } from '../providers/MailProvider';
+import { ScheduledSendMenu } from './ScheduledSendMenu';
 
 // ── Helper: build the initial HTML for a reply/forward ────────────────────────
 
@@ -66,7 +68,8 @@ export interface MailComposerProps {
   readonly selectedIdentityId?: string;
   readonly onIdentityChange?: (id: string) => void;
   readonly onGetAttachmentData?: (att: MailAttachment) => Promise<string>;
-  readonly onSend: (to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[], fromIdentityId?: string) => Promise<void>;
+  readonly onSend: (to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[], fromIdentityId?: string, sendAt?: string) => Promise<void>;
+  readonly scheduledSend?: MailProviderCapabilities['scheduledSend'];
   readonly onCancel: () => void;
   readonly onSaveDraft?: (to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[]) => void;
 }
@@ -76,7 +79,7 @@ export interface MailComposerProps {
 export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(function MailComposer({
   replyTo, mode, contacts, provider, currentUserEmail,
   restoreData, identities, selectedIdentityId, onIdentityChange,
-  onGetAttachmentData, onSend, onCancel, onSaveDraft,
+  onGetAttachmentData, onSend, onCancel, onSaveDraft, scheduledSend,
 }: MailComposerProps, ref) {
   const { t } = useTranslation();
   const { getSignature, signaturePosition } = useSignatures();
@@ -188,7 +191,8 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
       setter(value);
     };
 
-  const handleSend = async () => {
+  const handleSend = async (sendAt?: string) => {
+    if (isSending || toRecipients.length === 0) return;
     setIsSending(true);
     draft.suppress();
     try {
@@ -200,6 +204,7 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
         editorRef.current?.getHTML() ?? '',
         attachments,
         selectedIdentityId,
+        sendAt,
       );
     } catch (error) {
       draft.resume();
@@ -257,15 +262,22 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
 
       {/* ── Top toolbar: Send | Attach | [spacer] | X ── */}
       <div className="mail-composer__top-toolbar">
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={handleSend}
-          disabled={isSending || toRecipients.length === 0}
-        >
-          <Send size={15} />
-          {isSending ? t('mail.sending', 'Envoi…') : t('mail.send', 'Envoyer')}
-        </button>
+        <div className={`mail-send-button${scheduledSend?.supported ? ' mail-send-button--split' : ''}`}>
+          <button
+            type="button"
+            className="btn-primary mail-send-button__main"
+            onClick={() => { void handleSend(); }}
+            disabled={isSending || toRecipients.length === 0}
+          >
+            <Send size={15} />
+            {isSending ? t('mail.sending', 'Envoi…') : t('mail.send', 'Envoyer')}
+          </button>
+          <ScheduledSendMenu
+            capability={scheduledSend}
+            disabled={isSending || toRecipients.length === 0}
+            onSchedule={sendAt => { void handleSend(sendAt); }}
+          />
+        </div>
 
         <button
           type="button"

@@ -1438,7 +1438,8 @@ export default function MailApp() {
                 identities={accountIdentities}
                 selectedIdentityId={selectedIdentityId}
                 onIdentityChange={handleIdentityChange}
-                onSend={(to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[], fromIdentityId?: string) =>
+                scheduledSend={mailCapabilitiesByAccount.get(selectedThread.accountId ?? selectedAccountId)?.scheduledSend}
+                onSend={(to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[], fromIdentityId?: string, sendAt?: string) =>
                   scheduleSend(to, cc, bcc, subject, body, {
                     isNewMessage: false,
                     isForward: replyMode === 'forward',
@@ -1453,7 +1454,7 @@ export default function MailApp() {
                     replyingToMsg: replyingTo,
                     fromIdentityId,
                     draftItemId: composerRestoreData?.draftItemId,
-                  }, attachments)
+                  }, attachments, sendAt)
                 }
                 composerRestoreData={composerRestoreData}
                 supportsSnooze={threadSupportsSnooze}

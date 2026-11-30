@@ -17,7 +17,6 @@ import { MailComposer, MailComposerHandle } from './MailComposer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CollapsedMessagesBar } from './CollapsedMessagesBar';
-import { ComposerAttachment } from '../providers/MailProvider';
 import { FolderPickerPopover } from './FolderPickerPopover';
 import { MessageBlock } from './MessageBlock';
 import { avatarColor, decodeHtmlEntities, formatSnoozeDate, initials } from '../utils';
@@ -51,7 +50,8 @@ export interface ThreadDetailProps {
   readonly identities?: MailIdentity[];
   readonly selectedIdentityId?: string;
   readonly onIdentityChange?: (id: string) => void;
-  readonly onSend: (to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[], fromIdentityId?: string) => Promise<void>;
+  readonly onSend: React.ComponentProps<typeof MailComposer>['onSend'];
+  readonly scheduledSend?: React.ComponentProps<typeof MailComposer>['scheduledSend'];
   readonly composerRestoreData?: ComposerRestoreData | null;
   readonly onDeleteThread: () => void;
   readonly onToggleThreadRead: () => void;
@@ -107,7 +107,7 @@ export function ThreadDetail({
   onMarkRead, onTrash,
   onPreviewAttachment, onDownloadAttachment, onGetAttachmentData, loadingAttachmentId,
   onReply, onReplyAll, onForward, onNewToRecipients, onToggleRead,
-  replyMode, onCancelReply, onSaveDraft, onSend, composerRestoreData,
+  replyMode, onCancelReply, onSaveDraft, onSend, composerRestoreData, scheduledSend,
   onDeleteThread, onToggleThreadRead,
   supportsSnooze, onSnooze, snoozeUntil, isInSnoozedFolder, isInScheduledFolder, onScheduledSendCanceled, onUnsnooze,
   moveFolders, onMove, moveSources, moveSourceAccountId, onTransfer, isInSpamFolder, onMarkAsSpam, composerRef,
@@ -465,6 +465,7 @@ export function ThreadDetail({
               onIdentityChange={onIdentityChange}
               onGetAttachmentData={onGetAttachmentData}
               onSend={onSend}
+              scheduledSend={scheduledSend}
               onCancel={onCancelReply}
               onSaveDraft={onSaveDraft}
             />
