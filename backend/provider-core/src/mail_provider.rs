@@ -132,6 +132,17 @@ mod search_folder_tests {
             assert_eq!(search_folder_key(input), expected);
         }
     }
+
+    #[test]
+    fn draft_keys_are_stable_and_cannot_inject_headers_or_queries() {
+        use super::draft_message_id;
+        assert_eq!(draft_message_id(Some("save-123")).unwrap().as_deref(),
+            Some("<courrier-draft-save-123@local>"));
+        assert_eq!(draft_message_id(None).unwrap(), None);
+        for key in ["", "bad\r\nBcc: injected", "bad\"query", "bad<id>"] {
+            assert!(draft_message_id(Some(key)).is_err());
+        }
+    }
 }
 
 /// Structured search query forwarded from the TypeScript provider.
@@ -190,12 +201,38 @@ pub struct SendMailParams {
     pub send_at: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveDraftParams {
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub bcc: Vec<String>,
     pub subject: String,
     pub body_html: String,
+    pub attachments: Option<Vec<ComposerAttachment>>,
+    pub from_identity_id: Option<String>,
+    pub save_key: Option<String>,
+}
+
+pub fn draft_message_id(key: Option<&str>) -> Result<Option<String>, String> {
+    key.map(|key| {
+        if key.is_empty() || key.len() > 80 || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+            return Err("Invalid draft save key".to_string());
+        }
+        Ok(format!("<courrier-draft-{key}@local>"))
+    }).transpose()
+}
+
+impl From<SaveDraftParams> for SendMailParams {
+    fn from(draft: SaveDraftParams) -> Self {
+        Self {
+            to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject,
+            body_html: draft.body_html, attachments: draft.attachments,
+            identity_id: draft.from_identity_id, reply_to_item_id: None,
+            reply_to_change_key: None, is_forward: None, in_reply_to: None,
+            references: None, send_at: None,
+        }
+    }
 }
 
 // ── Trait ─────────────────────────────────────────────────────────────────────

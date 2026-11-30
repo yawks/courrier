@@ -47,7 +47,7 @@ export interface ThreadDetailProps {
   readonly onToggleRead: (msg: MailMessage) => void;
   readonly replyMode: 'reply' | 'replyAll' | 'forward';
   readonly onCancelReply: () => void;
-  readonly onSaveDraft?: (to: string[], cc: string[], bcc: string[], subject: string, bodyHtml: string) => void;
+  readonly onSaveDraft?: (to: string[], cc: string[], bcc: string[], subject: string, bodyHtml: string, attachments: import('../providers/MailProvider').ComposerAttachment[]) => void;
   readonly identities?: MailIdentity[];
   readonly selectedIdentityId?: string;
   readonly onIdentityChange?: (id: string) => void;
@@ -450,6 +450,9 @@ export function ThreadDetail({
         {(replyingTo || composerRestoreData) && (
           <div ref={composerAnchorRef} className="mail-thread-detail__composer-anchor">
             <MailComposer
+              key={composerRestoreData
+                ? `draft:${composerRestoreData.draftItemId ?? ''}`
+                : `${replyingTo?.item_id ?? 'reply'}:${replyMode}`}
               ref={composerRef}
               replyTo={replyingTo ?? (composerRestoreData?.replyingToMsg ?? undefined)}
               mode={replyMode}

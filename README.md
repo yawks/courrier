@@ -21,6 +21,12 @@ In an open email, **Ctrl+F** (or **Cmd+F** on macOS) opens a sticky search bar b
 
 Focus an empty mail or event search field to rerun a recent search. Each keeps its last ten distinct searches on this device, without WebDAV sync.
 
+### Automatic mail drafts
+
+Leaving a mail editor saves a draft when its body still contains authored text. Automatic signatures, quoted history and text that has been completely erased do not trigger a save. This applies to new messages, replies and forwards when switching conversations, folders or accounts, starting another composition, or returning to the message list. Sending and explicitly discarding a composition do not create an extra draft. A confirmation toast appears only after the server confirms the save.
+
+Drafts retain recipients and attachments with Gmail, Exchange/EWS, IMAP and JMAP. If saving fails, an encrypted recovery copy remains in the device vault and a banner offers an explicit retry; uncertain saves are looked up before another copy is created. CalDAV/Nextcloud provides calendars, not mail drafts. Android share-sheet drafts keep their separate local-vault workflow.
+
 In the WebDAV backup settings, enable **Automatically archive weekly mail statistics** to save last week’s statistics immediately in the background and check again on startup or wake. Mail statistics reuse encrypted weekly files per account; browsing a month or custom range also fills missing completed weeks. Daily counts keep partial weeks accurate, while the current week stays live. Archives contain counts and contact breakdowns, not message subjects or bodies.
 
 In **Settings → Sources**, choose a sidebar icon for each mail account, import your own PNG, JPEG or WebP image (up to 5 MB), or restore the account initial. Imported images are scaled to fit a 96-pixel square and included in the encrypted WebDAV/Nextcloud configuration along with preset icon choices.

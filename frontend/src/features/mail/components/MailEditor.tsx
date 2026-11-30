@@ -426,6 +426,7 @@ export interface MailEditorHandle {
 }
 
 export interface MailEditorProps {
+  readonly onHTMLChange?: (html: string) => void;
   readonly initialHTML?: string;
   readonly placeholder?: string;
   readonly disableAutoFocus?: boolean;
@@ -436,7 +437,7 @@ export interface MailEditorProps {
 // ── Component ──────────────────────────────────────────────────────────────────
 
 export const MailEditor = forwardRef<MailEditorHandle, MailEditorProps>(
-  ({ initialHTML, placeholder, disableAutoFocus, onSend }, ref) => {
+  ({ initialHTML, placeholder, disableAutoFocus, onSend, onHTMLChange }, ref) => {
     const isDirtyRef = useRef(false);
     const focusFrameRef = useRef<number | null>(null);
 
@@ -456,7 +457,10 @@ export const MailEditor = forwardRef<MailEditorHandle, MailEditorProps>(
         SignatureBlock,
       ],
       content: initialHTML ?? '',
-      onUpdate: () => { isDirtyRef.current = true; },
+      onUpdate: ({ editor }) => {
+        isDirtyRef.current = true;
+        onHTMLChange?.(editor.getHTML());
+      },
       editorProps: {
         handleKeyDown: (_view, event) => {
           const mod = event.metaKey || event.ctrlKey;

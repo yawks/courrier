@@ -65,6 +65,10 @@ export interface SaveDraftParams {
   bcc?: string[];
   subject: string;
   bodyHtml: string;
+  attachments?: ComposerAttachment[];
+  fromIdentityId?: string;
+  /** Stable ID of this immutable save snapshot, for reconciliation after a timeout. */
+  saveKey?: string;
 }
 
 export interface Contact {

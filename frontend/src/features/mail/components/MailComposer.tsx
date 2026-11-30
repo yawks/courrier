@@ -10,6 +10,7 @@ import { IdentitySelector } from './IdentitySelector';
 import { formatFullDate } from '../utils';
 import { formatEmailQuotesForEditor } from '../utils/emailQuoteParser';
 import { useSignatures, buildInitialHTMLWithSignature } from '../../../shared/store/SignatureStore';
+import { hasDraftText, useComposerDraft } from '../hooks/useComposerDraft';
 
 // ── Helper: build the initial HTML for a reply/forward ────────────────────────
 
@@ -51,7 +52,7 @@ function buildReplyHTML(
 
 export interface MailComposerHandle {
   hasChanges: () => boolean;
-  getDraftData: () => { to: string[]; cc: string[]; bcc: string[]; subject: string; bodyHtml: string };
+  getDraftData: () => { to: string[]; cc: string[]; bcc: string[]; subject: string; bodyHtml: string; attachments: ComposerAttachment[] };
 }
 
 export interface MailComposerProps {
@@ -67,7 +68,7 @@ export interface MailComposerProps {
   readonly onGetAttachmentData?: (att: MailAttachment) => Promise<string>;
   readonly onSend: (to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[], fromIdentityId?: string) => Promise<void>;
   readonly onCancel: () => void;
-  readonly onSaveDraft?: (to: string[], cc: string[], bcc: string[], subject: string, body: string) => void;
+  readonly onSaveDraft?: (to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[]) => void;
 }
 
 // ── Component ──────────────────────────────────────────────────────────────────
@@ -105,6 +106,10 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
     return buildInitialHTMLWithSignature(base, initialSignatureRef.current, initialPositionRef.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const draft = useComposerDraft(initialHTML, body => onSaveDraft?.(
+    toRecipients.map(r => r.email), ccRecipients.map(r => r.email),
+    bccRecipients.map(r => r.email), subject, body, attachments,
+  ));
 
   // Swap signature when the selected identity changes mid-composition
   const prevIdentityIdRef = useRef(initialIdentityId);
@@ -166,15 +171,16 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
   }, []);
 
   useImperativeHandle(ref, () => ({
-    hasChanges: () => fieldsModifiedRef.current || (editorRef.current?.isModified() ?? false),
+    hasChanges: () => hasDraftText(draft.body.current),
     getDraftData:   () => ({
       to:       toRecipients.map(r => r.email),
       cc:       ccRecipients.map(r => r.email),
       bcc:      bccRecipients.map(r => r.email),
       subject,
       bodyHtml: editorRef.current?.getHTML() ?? '',
+      attachments,
     }),
-  }), [toRecipients, ccRecipients, bccRecipients, subject]);
+  }), [toRecipients, ccRecipients, bccRecipients, subject, attachments]);
 
   const markFieldsModified = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) =>
     (value: React.SetStateAction<T>) => {
@@ -184,6 +190,7 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
 
   const handleSend = async () => {
     setIsSending(true);
+    draft.suppress();
     try {
       await onSend(
         toRecipients.map(r => r.email),
@@ -194,19 +201,16 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
         attachments,
         selectedIdentityId,
       );
+    } catch (error) {
+      draft.resume();
+      throw error;
     } finally {
       setIsSending(false);
     }
   };
 
   const handleSaveDraft = () => {
-    onSaveDraft?.(
-      toRecipients.map(r => r.email),
-      ccRecipients.map(r => r.email),
-      bccRecipients.map(r => r.email),
-      subject,
-      editorRef.current?.getHTML() ?? '',
-    );
+    draft.save();
     onCancel();
   };
 
@@ -277,7 +281,7 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
 
         <CloseComposerPopover
           onSaveDraft={onSaveDraft ? handleSaveDraft : undefined}
-          onDiscard={onCancel}
+          onDiscard={() => { draft.suppress(); onCancel(); }}
         />
       </div>
 
@@ -347,6 +351,7 @@ export const MailComposer = forwardRef<MailComposerHandle, MailComposerProps>(fu
       <MailEditor
         ref={editorRef}
         initialHTML={initialHTML}
+        onHTMLChange={draft.onHTMLChange}
         placeholder={t('mail.bodyPlaceholder', 'Écrivez votre réponse…')}
         disableAutoFocus={mode === 'forward'}
         onSend={handleSend}

@@ -243,9 +243,12 @@ export class ImapMailProvider implements MailProvider {
     });
   }
 
-  async saveDraft(_params: SaveDraftParams): Promise<string> {
-    // IMAP Drafts saving not implemented yet
-    return '';
+  async saveDraft(params: SaveDraftParams): Promise<string> {
+    await this.listFolders();
+    return invoke<string>('imap_save_draft', {
+      config: this.getBackendConfig(), folder: this.resolveFolder('drafts'),
+      params: { ...params, cc: params.cc ?? [], bcc: params.bcc ?? [] },
+    });
   }
 
   async findOrCreateSnoozedFolder(): Promise<string> {

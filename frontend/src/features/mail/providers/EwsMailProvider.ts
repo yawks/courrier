@@ -234,10 +234,10 @@ export class EwsMailProvider implements MailProvider {
     });
   }
 
-  async saveDraft({ to, cc, bcc, subject, bodyHtml }: SaveDraftParams): Promise<string> {
+  async saveDraft({ to, cc, bcc, subject, bodyHtml, attachments, saveKey }: SaveDraftParams): Promise<string> {
     const accessToken = await this.token();
     return invoke<string>('mail_save_draft', {
-      accessToken, to, cc: cc ?? [], bcc: bcc ?? [], subject, bodyHtml,
+      accessToken, to, cc: cc ?? [], bcc: bcc ?? [], subject, bodyHtml, attachments, saveKey,
     });
   }
 

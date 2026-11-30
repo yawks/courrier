@@ -6,6 +6,7 @@ import { useAllAccountIdentities } from '../hooks/useMailQueries';
 import { EwsMailProvider } from '../providers/EwsMailProvider';
 import { beforeAll, expect, it, vi } from 'vitest';
 import type { ComposerRestoreData, MailIdentity, MailMessage } from '../types';
+import type { Editor } from '@tiptap/core';
 
 vi.mock('./RecipientInput', () => ({
   RecipientInput: ({ autoFocus, fieldId }: { autoFocus?: boolean; fieldId?: string }) => <input autoFocus={autoFocus} data-recipient-field={fieldId} />,
@@ -28,6 +29,31 @@ beforeAll(() => {
 const identity: MailIdentity = { id: 'alias', email: 'alias@example.test', name: 'Alias', mayDelete: false };
 const replyTo = { item_id: 'message-2', from_email: 'sender@example.test', to_recipients: [{ email: identity.email }], subject: 'Conversation', date_time_received: '2026-10-12T10:00:00Z', body_html: '<p>Latest</p><blockquote><p>Earlier</p></blockquote>', body_text: '', attachments: [] } as unknown as MailMessage;
 const noop = () => {};
+
+for (const kind of ['new', 'reply'] as const) {
+  it.each([false, true])(`${kind}: autosaves actual editor content, unless the authored text was erased (%s)`, async erased => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const save = vi.fn();
+    try {
+      await act(async () => root.render(kind === 'new'
+        ? <NewMessageComposer contacts={[]} identities={[identity]} selectedIdentityId="alias"
+            fromAccounts={[]} fromAccountId="account" onFromAccountChange={noop}
+            restoreData={null} onSend={async () => {}} onCancel={noop} onSaveDraft={save} />
+        : <MailComposer contacts={[]} replyTo={replyTo} mode="reply" identities={[identity]}
+            selectedIdentityId="alias" onSend={async () => {}} onCancel={noop} onSaveDraft={save} />));
+      const editor = (host.querySelector('.tiptap') as HTMLElement & { editor: Editor }).editor;
+      await act(async () => {
+        editor.commands.insertContentAt(0, '<p>Text to keep</p>');
+        if (erased) editor.commands.setContent('<p></p><div data-courrier-sig="1"><p>My signature</p></div>');
+      });
+      await act(async () => root.render(<div>Another detail view</div>));
+      expect(save).toHaveBeenCalledTimes(erased ? 0 : 1);
+      if (!erased) expect(save.mock.calls[0][4]).toContain('Text to keep');
+    } finally { await act(async () => root.unmount()); host.remove(); }
+  });
+}
 
 for (const kind of ['new', 'reply', 'replyAll'] as const) {
   for (const scenario of ['ready', 'delayed', 'draft'] as const) {

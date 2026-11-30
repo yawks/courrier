@@ -50,6 +50,7 @@ import { sharedMailDraft } from './utils/sharedMailDraft';
 import { useVault } from '../../shared/security/VaultProvider';
 import { useConnectionIssues } from '../../shared/store/ConnectionIssueStore';
 import { useQueryClient } from '@tanstack/react-query';
+import { useMailDraftQueue } from './hooks/useMailDraftQueue';
 export default function MailApp() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -83,6 +84,19 @@ export default function MailApp() {
     draftConversationIds, dismissDraftForConversation,
     allProviders,
   } = useMailPageLogic(threadFilter);
+  const [draftToast, setDraftToast] = useState<{ label: string } | null>(null);
+  const showDraftSaved = () => {
+    const toast = { label: t('mail.draftSaved') };
+    setDraftToast(toast);
+    setTimeout(() => setDraftToast(current => current === toast ? null : current), 3000);
+  };
+  const draftQueue = useMailDraftQueue(
+    draft => handleSaveDraft(draft.accountId, draft.to, draft.cc, draft.bcc,
+      draft.subject, draft.bodyHtml, draft.conversationId, draft.attachments,
+      draft.draftItemId, draft.fromIdentityId, draft.id),
+    showDraftSaved,
+  );
+  const [composerSession, setComposerSession] = useState(0);
 
   useDockBadge(allAccountsUnreadCounts);
 
@@ -91,6 +105,30 @@ export default function MailApp() {
   const composerRef = useRef<MailComposerHandle>(null);
   const newMessageComposerRef = useRef<NewMessageComposerHandle>(null);
   const [canceledScheduledDraft, setCanceledScheduledDraft] = useState<MailMessage | null>(null);
+  const [draftAttachmentState, setDraftAttachmentState] = useState<{
+    key: string; attachments?: ComposerAttachment[]; failed?: boolean;
+  } | null>(null);
+  const [draftAttachmentRetry, setDraftAttachmentRetry] = useState(0);
+  const sourceDraft = !composing && selectedFolder === 'drafts'
+    ? messages.filter(message => message.is_draft).at(-1) ?? messages[messages.length - 1] : undefined;
+  const sourceDraftAccountId = selectedThread?.accountId ?? selectedAccountId;
+  const sourceDraftKey = sourceDraft ? `${sourceDraftAccountId}:${sourceDraft.item_id}` : '';
+  useEffect(() => {
+    if (!sourceDraft?.attachments.length) return;
+    let active = true;
+    const source = resolveProvider(sourceDraftAccountId);
+    setDraftAttachmentState({ key: sourceDraftKey });
+    void Promise.all(sourceDraft.attachments.map(async attachment => ({
+      name: attachment.name, contentType: attachment.content_type, size: attachment.size,
+      isInline: attachment.is_inline,
+      data: attachment.local_data ?? await source!.getAttachmentData(attachment),
+    }))).then(attachments => {
+      if (active) setDraftAttachmentState({ key: sourceDraftKey, attachments });
+    }).catch(() => {
+      if (active) setDraftAttachmentState({ key: sourceDraftKey, failed: true });
+    });
+    return () => { active = false; };
+  }, [sourceDraft, sourceDraftAccountId, sourceDraftKey, resolveProvider, draftAttachmentRetry]);
   const [messageToDelete, setMessageToDelete] = useState<MailMessage | null>(null);
   const finishNotificationOpening = useCallback(() => {
     void platform.diagnosticEvent?.('notification-body-ready');
@@ -407,30 +445,10 @@ export default function MailApp() {
   }, [navigate, setComposing, setReplyingTo, setSelectedThread, setSelectedThreadIds]);
 
   const handleSelectThread = (thread: MailThread) => {
-    if (newMessageComposerRef.current) {
-      if (newMessageComposerRef.current.hasChanges()) {
-        const data = newMessageComposerRef.current.getDraftData();
-        if (sharedDraftActiveRef.current && composing) saveSharedDraftRef.current();
-        else handleSaveDraft(
-          composing ? (composingAccountId || selectedAccountId) : selectedThread?.accountId,
-          data.to, data.cc, data.bcc, data.subject, data.bodyHtml,
-        );
-        setActionToast({ label: t('mail.draftSaved', 'Brouillon enregistré') });
-        setTimeout(() => setActionToast(null), 3000);
-      }
-      if (composing) setComposing(false);
-    }
-    if (replyingTo && composerRef.current) {
-      // A locally restored draft already exists on the server, so selecting another
-      // thread only dismisses it instead of creating a duplicate draft.
-      if (composerRef.current.hasChanges() && !composerRestoreData?.draftItemId) {
-        const data = composerRef.current.getDraftData();
-        handleSaveDraft(selectedThread?.accountId, data.to, data.cc, data.bcc, data.subject, data.bodyHtml, selectedThread?.conversation_id);
-        setActionToast({ label: t('mail.draftSaved', 'Brouillon enregistré') });
-        setTimeout(() => setActionToast(null), 3000);
-      }
-      setReplyingTo(null);
-    }
+    if (!composing && selectedThread?.conversation_id === thread.conversation_id
+      && selectedThread.accountId === thread.accountId) return;
+    setComposing(false);
+    setReplyingTo(null);
     pushMobileScreen('detail');
     openThread(thread);
   };
@@ -491,6 +509,7 @@ export default function MailApp() {
   }, [location.state, allMailAccounts]);
 
   const startNewMessage = () => {
+    setComposerSession(session => session + 1);
     clearComposerRestore();
     const savedShare = vault.read<ComposerRestoreData | null>(sharedDraftKey, null);
     sharedDraftActiveRef.current = Boolean(savedShare);
@@ -816,6 +835,7 @@ export default function MailApp() {
           <Settings size={17} />
         </Link>
   </>;
+  const isSharedComposition = sharedDraftActiveRef.current;
   return (
     <div className={`mail-app${selectedThread ? ' mail-app--detail-open' : ''}`}>
       {!inColumns && <header className="header app-shell-header app-mobile-header">
@@ -856,6 +876,15 @@ export default function MailApp() {
         </div>
       </header>}
 
+      {draftQueue.remaining > 0 && (
+        <div className={`mail-draft-status${draftQueue.busy ? '' : ' mail-draft-status--error'}`}
+          role={draftQueue.busy ? 'status' : 'alert'} aria-busy={draftQueue.busy}>
+          <span>{t(draftQueue.busy ? 'mail.draftSaving' : 'mail.draftRecoveryPending')}</span>
+          {!draftQueue.busy && <button type="button" className="btn-ghost" onClick={draftQueue.retry}>
+            {t('mail.retryDraftSave')}
+          </button>}
+        </div>
+      )}
       {error && (
         <div className="mail-error-banner" role="alert">
           <TriangleAlert size={16} aria-hidden="true" />
@@ -1176,6 +1205,7 @@ export default function MailApp() {
               />
             ) : composing ? (
               <NewMessageComposer
+                key={`compose:${composerSession}`}
                 ref={newMessageComposerRef}
                 contacts={contacts}
                 provider={composerProvider}
@@ -1205,9 +1235,23 @@ export default function MailApp() {
                   } : undefined);
                 }}
                 onCancel={() => { saveSharedDraftRef.current(); setComposing(false); }}
-                onSaveDraft={(to: string[], cc: string[], bcc: string[], subject: string, bodyHtml: string) => {
-                  if (sharedDraftActiveRef.current) saveSharedDraftRef.current();
-                  else handleSaveDraft(composingAccountId || selectedAccountId, to, cc, bcc, subject, bodyHtml);
+                onSaveDraft={(to, cc, bcc, subject, bodyHtml, attachments) => {
+                  if (isSharedComposition) {
+                    vault.write<ComposerRestoreData>(sharedDraftKey, {
+                      isShared: true, isNewMessage: true, replyingToMsg: null,
+                      toRecipients: to.map(email => ({ email })), ccRecipients: cc.map(email => ({ email })),
+                      bccRecipients: bcc.map(email => ({ email })), subject, body: bodyHtml, attachments,
+                      showCc: cc.length > 0, showBcc: bcc.length > 0,
+                      fromAccountId: composingAccountId || selectedAccountId, fromIdentityId: selectedIdentityId,
+                    });
+                    showDraftSaved();
+                    return;
+                  }
+                  draftQueue.enqueue({
+                    accountId: composingAccountId || selectedAccountId, to, cc, bcc, subject, bodyHtml,
+                    attachments, draftItemId: composingDraftItemId ?? undefined,
+                    fromIdentityId: selectedIdentityId,
+                  });
                 }}
                 onDeleteDraft={sharedDraftActiveRef.current || composingDraftItemId ? () => {
                   if (sharedDraftActiveRef.current) {
@@ -1232,26 +1276,35 @@ export default function MailApp() {
               && !selectedThread.conversation_id.startsWith('__optimistic_thread__')
               && !messagesLoading
               && messages.length > 0 ? (() => {
-              const listedDraft = messages[messages.length - 1];
+              const listedDraft = sourceDraft!;
               const draft = canceledScheduledDraft?.item_id === listedDraft.item_id
                 ? { ...listedDraft, ...canceledScheduledDraft }
                 : listedDraft;
               const draftAccountId = selectedThread.accountId ?? (isAllMode ? composingAccountId : selectedAccountId);
+              if (draft.attachments.length && (draftAttachmentState?.key !== sourceDraftKey || !draftAttachmentState.attachments)) {
+                const failed = draftAttachmentState?.key === sourceDraftKey && draftAttachmentState.failed;
+                return <div className="mail-detail-empty" role={failed ? 'alert' : 'status'}>
+                  <p>{t(failed ? 'mail.draftAttachmentsFailed' : 'mail.draftAttachmentsLoading')}</p>
+                  {failed && <button type="button" className="btn-ghost" onClick={() => setDraftAttachmentRetry(value => value + 1)}>
+                    {t('mail.retryDraftLoad')}
+                  </button>}
+                </div>;
+              }
               return (
                 <NewMessageComposer
-                  key={selectedThread.conversation_id}
+                  key={`${draftAccountId}:${selectedThread.conversation_id}`}
                   ref={newMessageComposerRef}
                   contacts={contacts}
                   provider={composerProvider}
                   restoreData={{
                     toRecipients: (draft.to_recipients ?? []).map(r => ({ email: r.email, name: r.name ?? undefined })),
                     ccRecipients: (draft.cc_recipients ?? []).map(r => ({ email: r.email, name: r.name ?? undefined })),
-                    bccRecipients: [],
+                    bccRecipients: (draft.bcc_recipients ?? []).map(r => ({ email: r.email, name: r.name ?? undefined })),
                     subject: draft.subject ?? '',
                     body: draft.body_html ?? '',
-                    attachments: [],
+                    attachments: draft.attachments.length ? draftAttachmentState?.attachments ?? [] : [],
                     showCc: (draft.cc_recipients ?? []).length > 0,
-                    showBcc: false,
+                    showBcc: (draft.bcc_recipients ?? []).length > 0,
                     isNewMessage: true,
                     replyingToMsg: null,
                     fromAccountId: draftAccountId,
@@ -1276,8 +1329,9 @@ export default function MailApp() {
                     }, attachments, sendAt)
                   }
                   onCancel={() => { setCanceledScheduledDraft(null); setSelectedThread(null); }}
-                  onSaveDraft={(to, cc, bcc, subject, bodyHtml) =>
-                    handleSaveDraft(draftAccountId, to, cc, bcc, subject, bodyHtml)
+                  onSaveDraft={(to, cc, bcc, subject, bodyHtml, attachments) =>
+                    draftQueue.enqueue({ accountId: draftAccountId, to, cc, bcc, subject, bodyHtml,
+                      attachments, draftItemId: draft.item_id, fromIdentityId: selectedIdentityId })
                   }
                   onDeleteDraft={() => moveToTrash(selectedThread.conversation_id)}
                   fromAccounts={isAllMode ? allMailAccounts as any : []}
@@ -1290,6 +1344,7 @@ export default function MailApp() {
               );
             })() : (
               <ThreadDetail
+                key={`${selectedThread.accountId ?? selectedAccountId}:${selectedThread.conversation_id}`}
                 thread={selectedThread}
                 onBack={closeMobileDetail}
                 initiallyExpandedMessageId={
@@ -1335,8 +1390,8 @@ export default function MailApp() {
                 onDownloadAttachment={downloadAttachment}
                 loadingAttachmentId={loadingAttachmentId}
                 onGetAttachmentData={getRawAttachmentData}
-                onReply={(msg: MailMessage) => { preselectIdentityForMsg(msg); setReplyMode('reply'); setReplyingTo(msg); }}
-                onReplyAll={(msg: MailMessage) => { preselectIdentityForMsg(msg); setReplyMode('replyAll'); setReplyingTo(msg); }}
+                onReply={(msg: MailMessage) => { clearComposerRestore(); preselectIdentityForMsg(msg); setReplyMode('reply'); setReplyingTo(msg); }}
+                onReplyAll={(msg: MailMessage) => { clearComposerRestore(); preselectIdentityForMsg(msg); setReplyMode('replyAll'); setReplyingTo(msg); }}
                 onNewToRecipients={(msg: MailMessage) => {
                   const sourceAccountId = selectedThread.accountId ?? selectedFolderAccountId ?? selectedAccountId;
                   startNewMessage();
@@ -1354,7 +1409,7 @@ export default function MailApp() {
                     isNewMessage: true, replyingToMsg: null, fromAccountId: sourceAccountId,
                   });
                 }}
-                onForward={(msg: MailMessage) => { preselectIdentityForMsg(msg); setReplyMode('forward'); setReplyingTo(msg); }}
+                onForward={(msg: MailMessage) => { clearComposerRestore(); preselectIdentityForMsg(msg); setReplyMode('forward'); setReplyingTo(msg); }}
                 onToggleRead={toggleRead}
                 replyMode={replyMode}
                 onCancelReply={() => {
@@ -1364,8 +1419,11 @@ export default function MailApp() {
                     dismissDraftForConversation(selectedThread.conversation_id);
                   }
                 }}
-                onSaveDraft={(to: string[], cc: string[], bcc: string[], subject: string, bodyHtml: string) =>
-                  handleSaveDraft(selectedThread.accountId, to, cc, bcc, subject, bodyHtml, selectedThread.conversation_id)
+                onSaveDraft={(to, cc, bcc, subject, bodyHtml, attachments) =>
+                  draftQueue.enqueue({ accountId: selectedThread.accountId ?? selectedAccountId,
+                    to, cc, bcc, subject, bodyHtml, attachments,
+                    conversationId: selectedThread.conversation_id,
+                    draftItemId: composerRestoreData?.draftItemId, fromIdentityId: selectedIdentityId })
                 }
                 onDeleteThread={() => {
                   deletedConversationIdsRef.current.add(selectedThread.conversation_id);
@@ -1394,6 +1452,7 @@ export default function MailApp() {
                     showBcc: bcc.length > 0,
                     replyingToMsg: replyingTo,
                     fromIdentityId,
+                    draftItemId: composerRestoreData?.draftItemId,
                   }, attachments)
                 }
                 composerRestoreData={composerRestoreData}
@@ -1454,7 +1513,7 @@ export default function MailApp() {
       )}
 
       {actionToast && createPortal(
-        <div className="mail-delete-toast">
+        <div className="mail-delete-toast" role="status">
           <span>{actionToast.label}</span>
           {actionToast.onCancel && (
             <button className="mail-delete-toast__undo" onClick={actionToast.onCancel}>
@@ -1463,6 +1522,13 @@ export default function MailApp() {
           )}
         </div>,
         document.body
+      )}
+
+      {draftToast && createPortal(
+        <div className={`mail-draft-toast${actionToast || deleteToast || downloadToast ? ' mail-draft-toast--stacked' : ''}`} role="status">
+          {draftToast.label}
+        </div>,
+        document.body,
       )}
 
       {downloadToast && createPortal(

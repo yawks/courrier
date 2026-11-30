@@ -1234,22 +1234,28 @@ impl MailProvider for ImapProvider {
             .as_deref()
             .ok_or_else(|| "IMAP folder required".to_string())?;
         let mut session = get_imap_session(&self.config).await?;
+        let capabilities = session.capabilities().await.map_err(|e| format!("IMAP capabilities: {e}"))?;
+        if !capabilities.has_str("UIDPLUS") {
+            return Err("IMAP UIDPLUS is required for safe single-message deletion".to_string());
+        }
         session
             .select(folder)
             .await
             .map_err(|e| format!("IMAP select error: {}", e))?;
-        session
-            .store(item_id, "+FLAGS (\\Deleted)")
+        let updates = session
+            .uid_store(item_id, "+FLAGS (\\Deleted)")
             .await
             .map_err(|e| format!("IMAP store error: {}", e))?
             .collect::<Vec<_>>()
             .await;
-        session
-            .expunge()
+        for result in updates { result.map_err(|e| format!("IMAP store error: {e}"))?; }
+        let removed = session
+            .uid_expunge(item_id)
             .await
             .map_err(|e| format!("IMAP expunge error: {}", e))?
             .collect::<Vec<_>>()
             .await;
+        for result in removed { result.map_err(|e| format!("IMAP expunge error: {e}"))?; }
         Ok(())
     }
 
@@ -1477,6 +1483,35 @@ impl MailProvider for ImapProvider {
 
 pub async fn imap_list_folders(config: ImapConfig) -> Result<Vec<MailFolder>, String> {
     ImapProvider::new(config).list_folders().await
+}
+
+pub async fn imap_save_draft(
+    config: ImapConfig,
+    folder: String,
+    params: SaveDraftParams,
+) -> Result<String, String> {
+    let mut session = get_imap_session(&config).await?;
+    let message_id = draft_message_id(params.save_key.as_deref())?.unwrap_or_else(||
+        format!("<courrier-draft-{}@local>", chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()));
+    session.select(&folder).await.map_err(|e| format!("IMAP select drafts: {e}"))?;
+    let query = format!("HEADER Message-ID \"{message_id}\"");
+    let mut matches = session.uid_search(&query).await
+        .map_err(|e| format!("IMAP reconcile draft: {e}"))?;
+    if matches.is_empty() {
+        let mut raw = format!("Message-ID: {message_id}\r\nDate: {}\r\n", chrono::Utc::now().to_rfc2822()).into_bytes();
+        raw.extend(crate::jmap::build_mime_message(&config.email, &params.into())?);
+        session.append(&folder, raw).await.map_err(|e| format!("IMAP append draft: {e}"))?;
+        matches = session.uid_search(&query).await
+        .map_err(|e| format!("IMAP locate saved draft: {e}"))?;
+    }
+    if matches.len() != 1 { return Err("IMAP saved draft could not be identified".to_string()); }
+    let uid = matches.into_iter().next().unwrap().to_string();
+    let updates = session.uid_store(&uid, "+FLAGS (\\Draft \\Seen)").await
+        .map_err(|e| format!("IMAP draft flags: {e}"))?;
+    for result in updates.collect::<Vec<_>>().await {
+        result.map_err(|e| format!("IMAP draft flags: {e}"))?;
+    }
+    Ok(format!("{folder}:{uid}"))
 }
 
 pub async fn imap_get_inbox_unread(config: ImapConfig, folder: String) -> Result<u32, String> {

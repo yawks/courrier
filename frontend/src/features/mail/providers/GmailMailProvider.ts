@@ -1,6 +1,7 @@
 import { fileService } from '../../../shared/services/fileService';
 import { gmailRequest } from './gmailRequest';
 import { searchDateRange } from '../utils/searchDate';
+import { buildDraftMime } from '../utils/draftMime';
 
 import type { MailAttachment, MailFolder, MailIdentity, MailMessage, MailRecipient, MailSearchQuery, MailThread } from '../types';
 import type { Contact, MailItemRef, MailProvider, SaveDraftParams, SendMailParams } from './MailProvider';
@@ -787,21 +788,21 @@ export class GmailMailProvider implements MailProvider {
     await this.gPost(token, '/users/me/messages/send', body);
   }
 
-  async saveDraft({ to, cc, bcc, subject, bodyHtml }: SaveDraftParams): Promise<string> {
+  async saveDraft(params: SaveDraftParams): Promise<string> {
     const token = await this.token();
-    const headerLines = [
-      `To: ${to.join(', ')}`,
-      ...(cc && cc.length > 0 ? [`Cc: ${cc.join(', ')}`] : []),
-      ...(bcc && bcc.length > 0 ? [`Bcc: ${bcc.join(', ')}`] : []),
-      `Subject: ${subject.replace(/\r?\n/g, ' ')}`,
-      'MIME-Version: 1.0',
-      'Content-Type: text/html; charset=UTF-8',
-    ];
-    const mime = headerLines.join('\r\n') + '\r\n\r\n' + bodyHtml;
-    const resp = await this.gPost(token, '/users/me/drafts', {
+    if (params.saveKey) {
+      const q = encodeURIComponent(`in:drafts rfc822msgid:courrier-draft-${params.saveKey}@local`);
+      const existing = await this.gFetch<{ messages?: { id: string }[] }>(token, `/users/me/messages?q=${q}&maxResults=2`);
+      if (existing.messages?.length === 1) return existing.messages[0].id;
+      if ((existing.messages?.length ?? 0) > 1) throw new Error('Ambiguous saved draft');
+    }
+    const mime = buildDraftMime(params);
+    const resp = await this.gPost<{ message?: { id?: string } }>(token, '/users/me/drafts', {
       message: { raw: encodeBase64Url(mime) },
     });
-    return (resp as any)?.id ?? '';
+    // All other provider operations accept message IDs, not Gmail draft IDs.
+    if (!resp.message?.id) throw new Error('Gmail draft response has no message ID');
+    return resp.message.id;
   }
 
   // ── Read / unread ──────────────────────────────────────────────────────────

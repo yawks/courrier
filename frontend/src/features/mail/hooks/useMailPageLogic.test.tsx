@@ -18,10 +18,47 @@ vi.mock('./useOfflineMailSync', () => ({ useOfflineMailSync: () => ({ synchroniz
 vi.mock('./useContactBackfill', () => ({ useContactBackfill: () => ({}) }));
 vi.mock('./useContactSuggestions', () => ({ useContactSuggestions: () => f.empty }));
 vi.mock('../utils/contactIndex', () => ({ cleanupContactIndex: async () => 0, recordContactObservations: async () => {}, searchContactIndex: async () => [] }));
-vi.mock('../providers/EwsMailProvider', () => ({ EwsMailProvider: class { providerType = 'ews'; capabilities = {}; moveToTrash = f.trash; } }));
+const draftCalls = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn() }));
+vi.mock('../providers/EwsMailProvider', () => ({ EwsMailProvider: class { providerType = 'ews'; capabilities = {}; moveToTrash = f.trash; saveDraft = draftCalls.save; permanentlyDelete = draftCalls.remove; } }));
 vi.mock('./useMailMutations', () => ({ useMailMutations: () => ({ sendMail: f.send, moveToTrash: f.remove, moveThread: f.move, snoozeThread: f.snooze }) }));
 vi.mock('./useMailQueries', async importOriginal => ({ ...await importOriginal<typeof import('./useMailQueries')>(), useMailFolders: () => f.folderQuery, useAllAccountFolders: () => f.folders, useMailThreads: () => f.query, useAllAccountThreads: () => f.query, useMailConversation: (...args: unknown[]) => { f.conversation(...args); return f.query; }, useMailSearch: () => f.query, useAllAccountSearch: () => f.query, useAllAccountIdentities: () => f.empty }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+it('confirms a replacement draft before deleting the previous copy, and preserves it on failure', async () => {
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const root = createRoot(document.createElement('div'));
+  let logic!: ReturnType<typeof useMailPageLogic>;
+  function Harness() { logic = useMailPageLogic(); return null; }
+  let complete!: (id: string) => void;
+  draftCalls.save.mockReset().mockImplementation(() => new Promise<string>(resolve => { complete = resolve; }));
+  draftCalls.remove.mockReset().mockResolvedValue(undefined);
+  const attachments = [{ name: 'note.txt', contentType: 'text/plain', data: 'YQ==', size: 1 }];
+  let pending!: Promise<string>;
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+    await act(async () => {
+      pending = logic.handleSaveDraft('account', [], [], [], 'Draft', '<p>Body</p>',
+        undefined, attachments, 'previous-draft', 'alias', 'save-key');
+    });
+    expect(draftCalls.save).toHaveBeenCalledWith(expect.objectContaining({ attachments, fromIdentityId: 'alias', saveKey: 'save-key' }));
+    expect(draftCalls.remove).not.toHaveBeenCalled();
+    await act(async () => { complete('saved-draft'); await pending; });
+    expect(draftCalls.remove).toHaveBeenCalledWith('previous-draft');
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['mail', 'account', 'threads', 'drafts'] });
+    draftCalls.remove.mockClear();
+    draftCalls.save.mockRejectedValue(new Error('offline'));
+    await act(async () => {
+      await expect(logic.handleSaveDraft('account', [], [], [], 'Draft', '<p>Body</p>',
+        undefined, attachments, 'previous-draft')).rejects.toThrow('offline');
+    });
+    expect(draftCalls.remove).not.toHaveBeenCalled();
+    draftCalls.save.mockResolvedValue('');
+    await act(async () => {
+      await expect(logic.handleSaveDraft('account', [], [], [], 'Draft', '<p>Body</p>')).rejects.toThrow('mail.draftSaveFailed');
+    });
+  } finally { await act(async () => root.unmount()); client.clear(); }
+});
 
 for (const mode of ['new', 'reply', 'replyAll', 'forward'] as const) {
   for (const navigateAway of [false, true]) {

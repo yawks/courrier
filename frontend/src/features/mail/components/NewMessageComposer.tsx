@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useSignatures, buildInitialHTMLWithSignature } from '../../../shared/store/SignatureStore';
 import type { MailProviderCapabilities } from '../providers/MailProvider';
 import { ScheduledSendMenu } from './ScheduledSendMenu';
+import { hasDraftText, useComposerDraft } from '../hooks/useComposerDraft';
 
 export interface NewMessageComposerProps {
   readonly contacts: { email: string; name?: string }[];
@@ -19,7 +20,7 @@ export interface NewMessageComposerProps {
   readonly onSend: (to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[], fromIdentityId: string | undefined, recipients: { to: RecipientEntry[]; cc: RecipientEntry[]; bcc: RecipientEntry[] }, sendAt?: string) => Promise<void>;
   readonly scheduledSend?: MailProviderCapabilities['scheduledSend'];
   readonly onCancel: () => void;
-  readonly onSaveDraft: (to: string[], cc: string[], bcc: string[], subject: string, body: string) => void;
+  readonly onSaveDraft: (to: string[], cc: string[], bcc: string[], subject: string, body: string, attachments: ComposerAttachment[]) => void;
   readonly onDeleteDraft?: () => void;
   readonly fromAccounts: FromAccount[];
   readonly fromAccountId: string;
@@ -66,6 +67,10 @@ export const NewMessageComposer = forwardRef<NewMessageComposerHandle, NewMessag
     if (restoreData?.body) return restoreData.body;
     return buildInitialHTMLWithSignature('', initialSignatureRef.current, initialPositionRef.current);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const draft = useComposerDraft(initialHTML, body => onSaveDraft(
+    toRecipients.map(r => r.email), ccRecipients.map(r => r.email),
+    bccRecipients.map(r => r.email), subject, body, attachments,
+  ));
 
   // Swap signature when the selected identity changes mid-composition
   const prevIdentityIdRef = useRef(initialIdentityId);
@@ -79,7 +84,7 @@ export const NewMessageComposer = forwardRef<NewMessageComposerHandle, NewMessag
 
   useImperativeHandle(ref, () => ({
     hasChanges: () => (
-      fieldsModifiedRef.current || (editorRef.current?.isModified() ?? false)
+      hasDraftText(draft.body.current)
     ),
     getDraftData: () => ({
       to: toRecipients.map(r => r.email),
@@ -100,6 +105,7 @@ export const NewMessageComposer = forwardRef<NewMessageComposerHandle, NewMessag
   const doSend = async (sendAt?: string) => {
     if (toRecipients.length === 0) return;
     setSending(true);
+    draft.suppress();
     try {
       await onSend(
         toRecipients.map(r => r.email),
@@ -112,23 +118,16 @@ export const NewMessageComposer = forwardRef<NewMessageComposerHandle, NewMessag
         { to: toRecipients, cc: ccRecipients, bcc: bccRecipients },
         sendAt,
       );
+    } catch (error) {
+      draft.resume();
+      throw error;
     } finally {
       setSending(false);
     }
   };
 
   const handleClose = () => {
-    const bodyHtml   = editorRef.current?.getHTML() ?? '';
-    const hasContent = toRecipients.length > 0 || ccRecipients.length > 0 || bccRecipients.length > 0 || subject.trim() || bodyHtml.trim();
-    if (hasContent) {
-      onSaveDraft(
-        toRecipients.map(r => r.email),
-        ccRecipients.map(r => r.email),
-        bccRecipients.map(r => r.email),
-        subject,
-        bodyHtml,
-      );
-    }
+    draft.save();
     onCancel();
   };
 
@@ -195,7 +194,10 @@ export const NewMessageComposer = forwardRef<NewMessageComposerHandle, NewMessag
           </button>
           <input ref={fileInputRef} type="file" multiple style={{ display: 'none' }} onChange={handleAttachFiles} />
           <div style={{ flex: 1 }} />
-          <CloseComposerPopover onSaveDraft={handleClose} onDiscard={onDeleteDraft ?? onCancel} />
+          <CloseComposerPopover onSaveDraft={handleClose} onDiscard={() => {
+            draft.suppress();
+            (onDeleteDraft ?? onCancel)();
+          }} />
         </div>
 
         {/* ── From: identities (JMAP / all accounts) ── */}
@@ -280,6 +282,7 @@ export const NewMessageComposer = forwardRef<NewMessageComposerHandle, NewMessag
         <MailEditor
           ref={editorRef}
           initialHTML={initialHTML}
+          onHTMLChange={draft.onHTMLChange}
           disableAutoFocus={!restoreData || Boolean(restoreData.initialFocus)}
           placeholder={t('mail.bodyPlaceholder', 'Écrivez votre message…')}
           onSend={doSend}

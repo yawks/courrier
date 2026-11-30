@@ -214,9 +214,11 @@ export class JmapMailProvider implements MailProvider {
     });
   }
 
-  async saveDraft(_params: SaveDraftParams): Promise<string> {
-    // Not yet implemented on backend
-    return '';
+  async saveDraft(params: SaveDraftParams): Promise<string> {
+    return invoke<string>('jmap_save_draft', {
+      config: this.rustConfig,
+      params: { ...params, cc: params.cc ?? [], bcc: params.bcc ?? [] },
+    });
   }
 
   async findOrCreateSnoozedFolder(): Promise<string> {

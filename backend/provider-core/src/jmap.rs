@@ -140,7 +140,7 @@ fn wrap_base64(value: &str) -> String {
         .join("\r\n")
 }
 
-fn build_mime_message(from: &str, params: &SendMailParams) -> Result<Vec<u8>, String> {
+pub(crate) fn build_mime_message(from: &str, params: &SendMailParams) -> Result<Vec<u8>, String> {
     let mut headers = format!(
         "From: {}\r\nTo: {}\r\nSubject: {}\r\nMIME-Version: 1.0\r\n",
         sanitise_mime_header(from),
@@ -2196,6 +2196,46 @@ pub async fn jmap_import_raw_message(
         .await
         .map_err(|e| format!("Email/import: {e}"))?;
     Ok(())
+}
+
+pub async fn jmap_save_draft(
+    state: &Arc<JmapClientState>,
+    config: JmapConfig,
+    params: SaveDraftParams,
+) -> Result<String, String> {
+    let client = get_client(state, &config).await?;
+    let folders = get_folder_ids(state, &client, &config).await?;
+    let drafts = folders.get("drafts").ok_or("JMAP Drafts mailbox not found")?;
+    let message_id = draft_message_id(params.save_key.as_deref())?;
+    if let Some(ref message_id) = message_id {
+        let mut request = client.build();
+        request.query_email().filter(EmailFilter::Header {
+            value: vec!["Message-ID".to_string(), message_id.clone()],
+        }).limit(2);
+        let mut response = request.send().await.map_err(|e| format!("Email/query draft: {e}"))?;
+        let result = response.method_response_by_pos(0).unwrap_query_email()
+            .map_err(|e| format!("Email/query draft: {e}"))?;
+        if result.ids().len() == 1 { return Ok(result.ids()[0].clone()); }
+        if result.ids().len() > 1 { return Err("Ambiguous saved draft".to_string()); }
+    }
+    let mut request = client.build();
+    request.add_capability(URI::Submission);
+    request.get_identity();
+    let mut response = request.send().await.map_err(|e| format!("Identity/get: {e}"))?;
+    let identities = response.method_response_by_pos(0).unwrap_get_identity()
+        .map_err(|e| format!("Identity/get: {e}"))?;
+    let identity = identities.list().iter()
+        .find(|identity| identity.id() == params.from_identity_id.as_deref())
+        .or_else(|| identities.list().iter().find(|identity| !identity.may_delete()));
+    let from = identity.and_then(|identity| identity.email()).unwrap_or(&config.email);
+    let mut raw = build_mime_message(from, &params.into())?;
+    if let Some(message_id) = message_id {
+        raw.splice(0..0, format!("Message-ID: {message_id}\r\n").bytes());
+    }
+    let email = client.email_import(raw, vec![drafts.clone()], Some(vec!["$seen", "$draft"]), None)
+        .await.map_err(|e| format!("Email/import draft: {e}"))?;
+    email.id().filter(|id| !id.is_empty()).map(str::to_string)
+        .ok_or_else(|| "JMAP draft response has no email ID".to_string())
 }
 
 pub async fn jmap_mark_read(

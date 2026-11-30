@@ -229,6 +229,8 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     }
     setSelectedThread(null);
     setReplyingTo(null);
+    setComposerRestoreData(null);
+    setComposingDraftItemId(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccountId]);
 
@@ -541,6 +543,8 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     bcc: string[];
     subject: string;
     body: string;
+    attachments?: ComposerAttachment[];
+    fromIdentityId?: string;
   }
   const DRAFT_MAP_KEY = 'mail-draft-reply-map';
   const loadDraftReplyMap = (): Map<string, DraftReplyEntry> => {
@@ -613,12 +617,14 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
       bccRecipients: mapped.bcc.map(email => ({ email })),
       subject: mapped.subject,
       body: mapped.body,
-      attachments: [],
+      attachments: mapped.attachments ?? [],
       showCc: mapped.cc.length > 0,
       showBcc: mapped.bcc.length > 0,
       isNewMessage: false,
       replyingToMsg: null,
       draftItemId: mapped.draftItemId || undefined,
+      fromAccountId: mapped.accountId,
+      fromIdentityId: mapped.fromIdentityId,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedThread?.conversation_id, selectedFolder]);
@@ -694,6 +700,8 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     void queryClient.cancelQueries({ queryKey: MAIL_KEYS.all });
     setSelectedThread(null);
     setReplyingTo(null);
+    setComposerRestoreData(null);
+    setComposingDraftItemId(null);
     setSelectedThreadIds(new Set());
     setStableThreads([]);
     setThreadOffset(0);
@@ -709,6 +717,9 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     // Clear the old identifier before its draft/conversation context changes.
     setSelectedThread(null);
     setReplyingTo(null);
+    setComposing(false);
+    setComposerRestoreData(null);
+    setComposingDraftItemId(null);
     setSelectedFolderAccountId(accountId);
     setSelectedFolder(folder);
   }, [selectedFolder, selectedFolderAccountId]);
@@ -725,6 +736,9 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
   }, [selectedAccountId]);
 
   const openThread = useCallback((thread: MailThread) => {
+    setReplyingTo(null);
+    setComposerRestoreData(null);
+    setComposingDraftItemId(null);
     setSelectedThread(thread);
   }, []);
 
@@ -1270,7 +1284,8 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     const conversationId = restoreData.isNewMessage || selectedConversationId?.startsWith('__optimistic_thread__')
       ? undefined
       : selectedConversationId;
-    const draftConversationId = draftItemId ? (selectedThread?.conversation_id ?? null) : null;
+    const draftConversationId = draftItemId && selectedFolder === 'drafts'
+      ? (selectedThread?.conversation_id ?? null) : null;
 
     const account = allMailAccounts.find(a => a.id === accountId);
     const optimisticId = '__optimistic__' + Date.now();
@@ -1431,10 +1446,11 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
           queryClient.invalidateQueries({ queryKey: MAIL_KEYS.threads(accountId, 'drafts') });
           queryClient.invalidateQueries({ queryKey: ['mail', accountId, 'threads'] });
           queryClient.invalidateQueries({ queryKey: ['mail', 'all', 'threads'] });
-          if (draftConversationId) {
+          const savedConversationId = draftConversationId ?? conversationId;
+          if (savedConversationId) {
             setDraftReplyMap(prev => {
               const next = new Map(prev);
-              next.delete(draftConversationId);
+              if (next.get(savedConversationId)?.draftItemId === draftItemId) next.delete(savedConversationId);
               persistDraftReplyMap(next);
               return next;
             });
@@ -1493,14 +1509,23 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
     setComposingDraftItemId(null);
   }, []);
 
-  const handleSaveDraft = useCallback((
+  const savedDraftIdsRef = useRef(new Map<string, string>());
+  const handleSaveDraft = useCallback(async (
     accountId: string | undefined,
     to: string[], cc: string[], bcc: string[], subject: string, bodyHtml: string,
     replyToConversationId?: string,
+    attachments?: ComposerAttachment[],
+    draftItemId?: string,
+    fromIdentityId?: string,
+    saveKey?: string,
   ) => {
     const p = resolveProvider(accountId);
-    if (!p) return;
+    if (!p) throw new Error(t('mail.draftAccountUnavailable'));
     const effectiveAccountId = accountId ?? selectedAccountId;
+    const draftKey = replyToConversationId || draftItemId;
+    const savedKey = draftKey ? JSON.stringify([effectiveAccountId, draftKey]) : undefined;
+    const previousDraftId = (savedKey ? savedDraftIdsRef.current.get(savedKey) : undefined) || (replyToConversationId
+      ? draftReplyMapRef.current.get(replyToConversationId)?.draftItemId : undefined) || draftItemId;
     // Optimistically store draft data immediately (draftItemId will be filled when save resolves)
     if (replyToConversationId) {
       setDraftReplyMap(prev => {
@@ -1510,33 +1535,38 @@ export function useMailPageLogic(threadFilter: 'all' | 'unread' = 'all') {
           draftItemId: existing?.draftItemId ?? '',
           accountId: effectiveAccountId,
           to, cc, bcc: bcc ?? [], subject, body: bodyHtml,
+          attachments, fromIdentityId,
         });
         persistDraftReplyMap(next);
         return next;
       });
     }
-    p.saveDraft({ to, cc, bcc, subject, bodyHtml }).then(itemId => {
-      if (replyToConversationId && itemId) {
-        setDraftReplyMap(prev => {
-          const next = new Map(prev);
-          const existing = prev.get(replyToConversationId);
-          if (existing) {
-            next.set(replyToConversationId, { ...existing, draftItemId: itemId });
-            persistDraftReplyMap(next);
-          }
-          return next;
-        });
-        // Back-fill the itemId in composerRestoreData if it was set without one
-        setComposerRestoreData(prev =>
-          prev && !prev.draftItemId && prev.isNewMessage === false
-            ? { ...prev, draftItemId: itemId }
-            : prev,
-        );
-        setComposingDraftItemId(itemId);
+    const itemId = await p.saveDraft({ to, cc, bcc, subject, bodyHtml, attachments, fromIdentityId, saveKey });
+    if (!itemId) throw new Error(t('mail.draftSaveFailed'));
+    if (savedKey) savedDraftIdsRef.current.set(savedKey, itemId);
+    setDraftReplyMap(prev => {
+      const next = new Map(prev);
+      for (const [conversation, entry] of prev) {
+        const sameReply = conversation === replyToConversationId && entry.body === bodyHtml && entry.subject === subject;
+        if (sameReply || (previousDraftId && entry.draftItemId === previousDraftId && !replyToConversationId)) {
+          next.set(conversation, { ...entry, draftItemId: itemId, to, cc, bcc, subject, body: bodyHtml,
+            attachments, fromIdentityId });
+        }
       }
-    }).catch(e => setError(String(e)));
+      persistDraftReplyMap(next);
+      return next;
+    });
+    // Never remove the previous copy before the new draft is confirmed.
+    if (previousDraftId && previousDraftId !== itemId) {
+      try { await p.permanentlyDelete(previousDraftId); }
+      catch { setError(t('mail.draftCleanupFailed')); }
+    }
+    void queryClient.invalidateQueries({ queryKey: MAIL_KEYS.folders(effectiveAccountId) });
+    void queryClient.invalidateQueries({ queryKey: MAIL_KEYS.threads(effectiveAccountId, 'drafts') });
+    void queryClient.invalidateQueries({ queryKey: ['mail', 'all', 'threads', 'drafts'] });
+    return itemId;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolveProvider, selectedAccountId]);
+  }, [resolveProvider, selectedAccountId, queryClient, t]);
 
   const dismissDraftForConversation = useCallback((conversationId: string) => {
     setDraftReplyMap(prev => {

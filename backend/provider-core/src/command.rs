@@ -229,6 +229,20 @@ struct EwsDraft {
     bcc: Vec<String>,
     subject: String,
     body_html: String,
+    attachments: Option<Vec<crate::mail_provider::ComposerAttachment>>,
+    save_key: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImapDraft {
+    config: crate::imap::ImapConfig,
+    folder: String,
+    params: crate::mail_provider::SaveDraftParams,
+}
+#[derive(Deserialize)]
+struct JmapDraft {
+    config: crate::jmap::JmapConfig,
+    params: crate::mail_provider::SaveDraftParams,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -751,6 +765,10 @@ pub async fn dispatch(command: &str, value: Value) -> CommandResult {
             let a: ImapIds = args(value)?;
             output(crate::imap::imap_bulk_permanently_delete(a.config, a.folder, a.ids).await)
         }
+        "imap_save_draft" => {
+            let a: ImapDraft = args(value)?;
+            output(crate::imap::imap_save_draft(a.config, a.folder, a.params).await)
+        }
         "imap_send" => {
             let a: ImapSend = args(value)?;
             output(
@@ -939,6 +957,8 @@ pub async fn dispatch(command: &str, value: Value) -> CommandResult {
                     a.bcc,
                     a.subject,
                     a.body_html,
+                    a.attachments,
+                    a.save_key,
                 )
                 .await,
             )
@@ -1030,6 +1050,10 @@ pub async fn dispatch(command: &str, value: Value) -> CommandResult {
                 )
                 .await,
             )
+        }
+        "jmap_save_draft" => {
+            let a: JmapDraft = args(value)?;
+            output(crate::jmap::jmap_save_draft(jmap_state(), a.config, a.params).await)
         }
         "jmap_list_identities" => {
             let a: JmapBase = args(value)?;
@@ -1227,6 +1251,14 @@ async fn google_refresh(request: GoogleRefresh) -> CommandResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn draft_commands_are_registered_for_each_backend_provider() {
+        for command in ["mail_save_draft", "imap_save_draft", "jmap_save_draft"] {
+            let error = dispatch(command, serde_json::json!({})).await.unwrap_err();
+            assert_eq!(error.code, "invalid_arguments", "{command} was not routed");
+        }
+    }
 
     #[tokio::test]
     async fn cross_source_import_commands_are_registered() {

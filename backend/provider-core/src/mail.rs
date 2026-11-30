@@ -5,7 +5,7 @@ use base64::{
 
 use crate::ews::{xml_all_ns, xml_attr, xml_content_ns};
 use crate::mail_provider::{
-    search_folder_key, ComposerAttachment, MailAttachment, MailFolder, MailIdentity, MailItemRef,
+    draft_message_id, search_folder_key, ComposerAttachment, MailAttachment, MailFolder, MailIdentity, MailItemRef,
     MailMessage, MailProvider, MailRecipient, MailSearchQuery, MailThread, SaveDraftParams, SendMailParams,
 };
 
@@ -1830,8 +1830,27 @@ impl MailProvider for EwsProvider {
     }
 
     async fn save_draft(&self, params: SaveDraftParams) -> Result<String, String> {
-        let (to_block, cc_block, bcc_block) =
-            build_recipients_blocks(&params.to, &params.cc, &params.bcc);
+        let message_id = draft_message_id(params.save_key.as_deref())?;
+        if let Some(ref message_id) = message_id {
+            let lookup = format!(r#"<m:FindItem Traversal="Shallow">
+              <m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape>
+              <m:Restriction><t:IsEqualTo><t:FieldURI FieldURI="message:InternetMessageId"/>
+              <t:FieldURIOrConstant><t:Constant Value="{}"/></t:FieldURIOrConstant>
+              </t:IsEqualTo></m:Restriction>
+              <m:ParentFolderIds><t:DistinguishedFolderId Id="drafts"/></m:ParentFolderIds>
+              </m:FindItem>"#, xml_escape(message_id));
+            let response = send(&self.access_token, &lookup).await?;
+            if response.contains("ResponseClass=\"Error\"") {
+                return Err(ews_err(&response, "EWS draft reconciliation error"));
+            }
+            if let Some((id, _)) = parse_item_id(&response) { return Ok(id); }
+        }
+        let raw = crate::jmap::build_mime_message("", &params.into())?;
+        // Exchange resolves the mailbox sender; an empty MIME From is not useful.
+        let mut raw = raw.strip_prefix(b"From: \r\n").unwrap_or(&raw).to_vec();
+        if let Some(message_id) = message_id {
+            raw.splice(0..0, format!("Message-ID: {message_id}\r\n").bytes());
+        }
         let soap_body = format!(
             r#"<m:CreateItem MessageDisposition="SaveOnly">
   <m:SavedItemFolderId>
@@ -1839,16 +1858,15 @@ impl MailProvider for EwsProvider {
   </m:SavedItemFolderId>
   <m:Items>
     <t:Message>
-      <t:Subject>{subject}</t:Subject>
-      <t:Body BodyType="HTML">{body}</t:Body>
-      <t:ToRecipients>
-        {to_block}
-      </t:ToRecipients>{cc_block}{bcc_block}
+      <t:MimeContent CharacterSet="UTF-8">{mime}</t:MimeContent>
+      <t:ExtendedProperty>
+        <t:ExtendedFieldURI PropertyTag="0x0E07" PropertyType="Integer"/>
+        <t:Value>9</t:Value>
+      </t:ExtendedProperty>
     </t:Message>
   </m:Items>
 </m:CreateItem>"#,
-            subject = xml_escape(&params.subject),
-            body = xml_escape(&params.body_html),
+            mime = BASE64.encode(&raw),
         );
         let xml = send(&self.access_token, &soap_body).await?;
         if xml.contains("ResponseClass=\"Error\"") {
@@ -1864,6 +1882,7 @@ impl MailProvider for EwsProvider {
                 xml_attr(&msg_xml[start..start + end], "Id")
             })
             .unwrap_or_default();
+        if item_id.is_empty() { return Err("EWS draft response has no item ID".to_string()); }
         Ok(item_id)
     }
 
@@ -2602,6 +2621,8 @@ pub async fn mail_save_draft(
     bcc: Vec<String>,
     subject: String,
     body_html: String,
+    attachments: Option<Vec<ComposerAttachment>>,
+    save_key: Option<String>,
 ) -> Result<String, String> {
     EwsProvider::new(access_token)
         .save_draft(SaveDraftParams {
@@ -2610,6 +2631,9 @@ pub async fn mail_save_draft(
             bcc,
             subject,
             body_html,
+            attachments,
+            from_identity_id: None,
+            save_key,
         })
         .await
 }
