@@ -21,6 +21,8 @@ In an open email, **Ctrl+F** (or **Cmd+F** on macOS) opens a sticky search bar b
 
 Focus an empty mail or event search field to rerun a recent search. Each keeps its last ten distinct searches on this device, without WebDAV sync.
 
+Pasting plain-text Markdown into the mail editor automatically formats headings, bold, italics, lists, quotes, links and code. Existing rich HTML clipboard content keeps its formatting; Ctrl/Cmd+Shift+V pastes literal text instead. This behavior is shared across web, desktop and Android, independently of the mail provider.
+
 ### Automatic mail drafts
 
 Leaving a mail editor saves a draft when its body still contains authored text. Automatic signatures, quoted history and text that has been completely erased do not trigger a save. This applies to new messages, replies and forwards when switching conversations, folders or accounts, starting another composition, or returning to the message list. Sending and explicitly discarding a composition do not create an extra draft. A confirmation toast appears only after the server confirms the save.

@@ -1,4 +1,5 @@
 import { EditorSearch } from '../utils/editorSearch';
+import { MarkdownPaste } from '../utils/markdownPaste';
 import { MailEditorSearch } from './MailEditorSearch';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -442,9 +443,13 @@ export const MailEditor = forwardRef<MailEditorHandle, MailEditorProps>(
     const focusFrameRef = useRef<number | null>(null);
 
     const editor = useEditor({
+      // MarkdownPaste handles textual Markdown as a whole; inline paste rules
+      // would also alter rich HTML and explicit plain-text pastes.
+      enablePasteRules: false,
       extensions: [
         StarterKit,
         EditorSearch,
+        MarkdownPaste,
         Underline,
         TextStyle,
         FontSize,
@@ -471,10 +476,12 @@ export const MailEditor = forwardRef<MailEditorHandle, MailEditorProps>(
             return true;
           }
           // Shift+Cmd/Ctrl+V → paste as plain text
-          if (mod && event.shiftKey && event.key === 'V') {
+          if (mod && event.shiftKey && event.key.toLowerCase() === 'v') {
             event.preventDefault();
             navigator.clipboard.readText()
-              .then(text => editor?.commands.insertContent(text))
+              .then(text => {
+                if (editor && !editor.isDestroyed) editor.view.pasteText(text);
+              })
               .catch(() => {});
             return true;
           }

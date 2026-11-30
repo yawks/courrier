@@ -43,6 +43,7 @@
     "ical.js": "^1.5.0",
     "idb-keyval": "^6.2.2",
     "lucide-react": "^0.469.0",
+    "markdown-it": "^15.0.0",
     "pdfjs-dist": "^4.10.38",
     "qrcode": "^1.5.4",
     "react": "^18.3.0",
