@@ -656,6 +656,21 @@ export class GmailMailProvider implements MailProvider {
     };
   }
 
+  async getDeletedThreadMessages(conversationId: string): Promise<MailMessage[]> {
+    return (await this.getThread(conversationId, true)).filter(message => message.is_deleted);
+  }
+
+  async getDeletedThreadCount(conversationId: string): Promise<number> {
+    return (await this.getDeletedThreadMessages(conversationId)).length;
+  }
+
+  async restoreMessage(itemId: string): Promise<void> {
+    const token = await this.token();
+    await this.gPost(token, `/users/me/messages/${itemId}/modify`, {
+      addLabelIds: ['INBOX'], removeLabelIds: ['TRASH'],
+    });
+  }
+
   async getRawMessageSource(itemId: string): Promise<string> {
     const token = await this.token();
     const message = await this.gFetch<{ raw?: string }>(token, `/users/me/messages/${itemId}?format=raw`);
@@ -693,6 +708,7 @@ export class GmailMailProvider implements MailProvider {
       date_time_received: msToIso(msg.internalDate ?? '0'),
       is_read: !msg.labelIds?.includes('UNREAD'),
       is_draft: msg.labelIds?.includes('DRAFT') ?? false,
+      is_deleted: msg.labelIds?.includes('TRASH') ?? false,
       has_attachments: attachments.filter(a => !a.is_inline).length > 0,
       attachments: attachments.filter(a => !a.is_inline),
       size: msg.sizeEstimate,

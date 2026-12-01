@@ -2892,7 +2892,9 @@
 }
 
 .mail-thread-detail__messages {
+  --mail-thread-item-gap: 12px;
   padding: 4px 22px 24px;
+  gap: var(--mail-thread-item-gap);
 }
 
 .mail-message-block {
@@ -2932,7 +2934,7 @@
   z-index: 10;
   isolation: isolate;
   margin-top: -4px;
-  margin-bottom: 30px!important;
+  margin-bottom: 0;
   border-color: var(--border);
   border-top-color: transparent;
   background: var(--bg);
@@ -3163,7 +3165,7 @@
 }
 
 .mail-message-block.expanded + .mail-message-block.expanded {
-  margin-top: 30px;
+  margin-top: 0;
 }
 
 /* Keep unread messages identifiable while they are still folded into the
@@ -3272,6 +3274,196 @@
   margin-top: 8px;
 }
 
+/* Consistent spacing around accordion groups, open cards and the reply action. */
+.mail-thread-detail .mail-thread-detail__messages > :is(
+  .mail-message-block,
+  .mail-collapsed-bar,
+  .mail-reader-reply,
+  .mail-thread-detail__composer-anchor
+):is(.expanded, :not(.expanded)) {
+  margin: 0;
+}
+
+/* Open cards and folded rows share the same surface, without stacked shadows. */
+.mail-thread-detail .mail-thread-detail__messages > .mail-message-block:is(.expanded, :not(.expanded)) {
+  border: 0;
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+.mail-thread-detail .mail-thread-detail__messages > .mail-message-block.unread:not(.expanded) {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+/* Each folded message is a separate, lightly outlined accordion item. */
+.mail-thread-detail .mail-thread-detail__messages > .mail-message-block:not(.expanded) {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.mail-thread-detail .mail-thread-detail__messages > .mail-message-block:not(.expanded) + .mail-message-block:not(.expanded) {
+  margin-top: calc(4px - var(--mail-thread-item-gap));
+}
+
+.mail-thread-detail__messages .mail-message-block__header--compact {
+  height: auto;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  gap: 6px;
+  border: 0;
+  font: inherit;
+}
+
+.mail-thread-detail__messages .mail-message-block__header--compact > * {
+  transform: none;
+}
+
+.mail-thread-detail__messages .mail-message-block__avatar--small {
+  width: 24px;
+  height: 24px;
+}
+
+.mail-thread-detail__messages .mail-message-block__from--compact {
+  flex: 0 1 200px;
+  min-width: 0;
+  max-width: 30%;
+}
+
+.mail-thread-detail__messages .mail-message-block__header--compact:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+
+@media (pointer: coarse) {
+  .mail-thread-detail__messages .mail-message-block__header--compact {
+    min-height: 48px;
+  }
+}
+
+.mail-deleted-history { min-width: 0; }
+.mail-deleted-history__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
+  text-align: left;
+  cursor: pointer;
+}
+.mail-deleted-history__toggle > span { flex: 1; min-width: 0; }
+.mail-deleted-history__toggle > svg { flex-shrink: 0; }
+.mail-deleted-history__toggle:hover { background: var(--bg-hover); }
+.mail-deleted-history__toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.mail-deleted-history__content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 10px;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--border);
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-muted);
+}
+.mail-deleted-history__content p { margin: 0; line-height: 1.45; }
+.mail-thread-detail .mail-thread-detail__messages.mail-deleted-history__messages {
+  padding: 0;
+  min-width: 0;
+}
+.mail-deleted-history__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--danger);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+.mail-deleted-history__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mail-deleted-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-sidebar);
+  color: var(--text-muted);
+  font-size: calc(10px * var(--font-scale, 1));
+  font-weight: 400;
+}
+.mail-message-block__from--compact { display: flex; align-items: center; gap: 6px; }
+.mail-message-block__sender-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.mail-message-block__header--compact { position: relative; }
+.mail-message-block__expand-row {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.mail-message-block__expand-row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+.mail-restore-control { position: relative; z-index: 1; display: inline-flex; flex-direction: column; min-width: 0; }
+.mail-message-block__sender {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px;
+}
+.mail-deleted-badge--restore {
+  cursor: pointer;
+  min-height: 24px;
+  padding: 1px 5px;
+  gap: 3px;
+  font-size: calc(9px * var(--font-scale, 1));
+  font-family: inherit;
+}
+.mail-deleted-badge__idle, .mail-deleted-badge__action { display: inline-flex; align-items: center; gap: 4px; }
+.mail-deleted-badge__action { display: none; }
+.mail-deleted-badge--restore:is(:hover, :focus-visible) {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--bg));
+  border-color: var(--primary);
+}
+.mail-deleted-badge--restore:is(:hover, :focus-visible) .mail-deleted-badge__idle { display: none; }
+.mail-deleted-badge--restore:is(:hover, :focus-visible) .mail-deleted-badge__action { display: inline-flex; }
+.mail-deleted-badge--restore:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.mail-deleted-badge--restore:disabled { cursor: progress; }
+.mail-restore-error { margin: 0; padding: 4px 10px 8px; color: var(--danger); font-size: calc(11px * var(--font-scale, 1)); white-space: normal; }
+.mail-restore-status { margin: 0; color: var(--text-muted); font-size: calc(12px * var(--font-scale, 1)); }
+@media (pointer: coarse) {
+  .mail-deleted-badge--restore { min-height: 44px; }
+  .mail-deleted-badge--restore .mail-deleted-badge__idle { display: none; }
+  .mail-deleted-badge--restore .mail-deleted-badge__action { display: inline-flex; }
+}
+
 @media (max-width: 900px) {
   .mail-app .header-logo { min-width: auto; }
   .mail-app .header-spacer { min-width: 0; }
@@ -3374,6 +3566,13 @@
 
 /* Stick below the reading pane toolbar. */
 .mail-message-block.expanded:has(.mail-message-search) { overflow: visible; }
+
+/* A menu's z-index cannot escape its card's stacking context. Raise the card
+   while its menu is open and let the panel extend beyond the card edges. */
+.mail-thread-detail .mail-thread-detail__messages > .mail-message-block.expanded:has(.mail-actions-menu) {
+  z-index: 201;
+  overflow: visible;
+}
 .mail-message-search {
   position: sticky;
   top: 54px;

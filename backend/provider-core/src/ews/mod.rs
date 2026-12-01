@@ -259,7 +259,7 @@ pub(crate) async fn send_ews_request(
 }
 
 fn ews_operation(body: &str) -> &'static str {
-    for operation in ["FindItem", "GetItem", "CreateItem", "UpdateItem", "DeleteItem", "GetFolder", "FindFolder", "GetUserAvailabilityRequest", "ResolveNames", "Subscribe", "GetRooms", "GetRoomLists"] {
+    for operation in ["FindItem", "GetItem", "GetConversationItems", "GetUserPhoto", "GetAttachment", "CreateItem", "UpdateItem", "DeleteItem", "MoveItem", "CopyItem", "SendItem", "GetFolder", "FindFolder", "GetUserAvailabilityRequest", "ResolveNames", "Subscribe", "GetRooms", "GetRoomLists"] {
         if body.trim_start().starts_with(&format!("<m:{operation}>")) || body.trim_start().starts_with(&format!("<m:{operation} ")) {
             return operation;
         }
@@ -271,6 +271,24 @@ fn safe_ews_response_code(xml: &str) -> String {
     xml_content_ns(xml, "m:ResponseCode")
         .filter(|code| code.len() < 96 && (code == "NoError" || code.starts_with("Error")) && code.bytes().all(|byte| byte.is_ascii_alphanumeric()))
         .unwrap_or_else(|| "UnknownEwsResponse".into())
+}
+
+#[cfg(test)]
+mod diagnostics_tests {
+    use super::{ews_operation, safe_ews_response_code};
+
+    #[test]
+    fn identifies_history_and_photo_requests_without_exposing_arguments() {
+        assert_eq!(ews_operation(" \n<m:GetConversationItems><private-data/></m:GetConversationItems>"), "GetConversationItems");
+        assert_eq!(ews_operation("<m:GetUserPhoto Size=\"HR48x48\">private-data</m:GetUserPhoto>"), "GetUserPhoto");
+        assert_eq!(ews_operation("<m:Unknown>private-data</m:Unknown>"), "Other");
+    }
+
+    #[test]
+    fn response_diagnostics_reject_arbitrary_server_text() {
+        assert_eq!(safe_ews_response_code("<m:ResponseCode>ErrorItemNotFound</m:ResponseCode>"), "ErrorItemNotFound");
+        assert_eq!(safe_ews_response_code("<m:ResponseCode>Error private-data@example.com</m:ResponseCode>"), "UnknownEwsResponse");
+    }
 }
 
 /// Wait until Exchange reports a mail change through an EWS streaming

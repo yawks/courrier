@@ -112,6 +112,11 @@ export interface MailProvider {
   /** Search threads using a structured query. Results are not cached. */
   searchThreads(query: MailSearchQuery, maxCount?: number): Promise<MailThread[]>;
   getThread(conversationId: string, includeTrash?: boolean, isDraft?: boolean, includeDrafts?: boolean, expectedCount?: number): Promise<MailMessage[]>;
+  /** Read-only access to deleted history. Absent for mailbox-local IMAP threads. */
+  getDeletedThreadCount?(conversationId: string): Promise<number>;
+  getDeletedThreadMessages?(conversationId: string): Promise<MailMessage[]>;
+  /** Restore just this message to Inbox, never the entire conversation. */
+  restoreMessage?(itemId: string): Promise<void>;
   /** Lazily load a single message body. Providers may omit this when getThread already returns bodies. */
   getMessageContent?(messageId: string, conversationId?: string): Promise<Pick<MailMessage, 'body_html' | 'body_text' | 'ics_mime' | 'attachments' | 'has_attachments'>>;
   /** Return the original RFC 5322/MIME source when supported by the provider. */

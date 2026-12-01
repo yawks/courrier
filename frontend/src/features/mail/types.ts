@@ -52,6 +52,8 @@ export interface MailMessage {
   references?: string;
   /** True when the message is an unsent draft (EWS IsDraft). */
   is_draft?: boolean;
+  /** Message currently in the provider's Trash folder; viewing never restores it. */
+  is_deleted?: boolean;
   /** Plain-text body, used to detect quoted reply boundaries. */
   body_text?: string;
 }

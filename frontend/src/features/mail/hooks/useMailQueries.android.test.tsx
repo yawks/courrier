@@ -6,8 +6,54 @@ import { expect, it, vi } from 'vitest';
 import { MAIL_KEYS, useMailThreads, useAllAccountThreads, useMailConversation } from './useMailQueries';
 import { queryClient } from '../../../shared/queryClient';
 import type { MailProvider } from '../providers/MailProvider';
+import type { MailMessage } from '../types';
 
 vi.mock('../../../shared/platform', () => ({ platform: { isNativeAndroid: true } }));
+
+it.each(['ews', 'gmail', 'imap', 'jmap'])('reloads a fresh partial conversation instead of hiding the announced history (%s)', async providerType => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const key = [...MAIL_KEYS.thread('account', 'history'), 'inbox', false, false];
+  const messages = Array.from({ length: 45 }, (_, i) => ({ item_id: `message-${i}` })) as MailMessage[];
+  client.setQueryData(key, messages.slice(-1));
+  const getThread = vi.fn().mockResolvedValue(messages);
+  const provider = { providerType, getThread } as unknown as MailProvider;
+  function Conversation() {
+    const query = useMailConversation('account', 'history', provider, 'inbox', false, false, 45);
+    return <span>{query.data.length}</span>;
+  }
+  const host = document.createElement('div'), root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Conversation /></QueryClientProvider>));
+    expect(getThread).toHaveBeenCalledOnce();
+    expect(getThread).toHaveBeenCalledWith('history', false, false, true, 45);
+    expect(client.getQueryData(key)).toEqual(messages);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it('does not reload a fresh complete conversation unnecessarily', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const key = [...MAIL_KEYS.thread('account', 'complete'), 'inbox', false, false];
+  client.setQueryData(key, [{ item_id: 'only-message' }]);
+  const getThread = vi.fn();
+  const provider = { getThread } as unknown as MailProvider;
+  function Conversation() {
+    useMailConversation('account', 'complete', provider, 'inbox', false, false, 1);
+    return null;
+  }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Conversation /></QueryClientProvider>));
+    expect(getThread).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
 
 it.each([false, true])('refreshes a fresh cached Android inbox on mount (unified: %s)', async unified => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

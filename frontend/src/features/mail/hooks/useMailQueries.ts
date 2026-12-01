@@ -308,8 +308,18 @@ export function useMailConversation(
     queryKey: [...MAIL_KEYS.thread(accountId, conversationId ?? 'null'), folder, isDraft, includeTrash],
     queryFn: async () => {
       if (!provider || !conversationId) throw new Error('Invalid params');
+      if (import.meta.env.DEV) console.info('[MailHistory]', JSON.stringify({
+        stage: 'fetch', provider: provider.providerType, expected: expectedCount ?? null, isDraft,
+      }));
       try {
-        return await provider.getThread(conversationId, includeTrash, isDraft, /* includeDrafts */ !isDraft, expectedCount);
+        const messages = await provider.getThread(conversationId, includeTrash, isDraft, /* includeDrafts */ !isDraft, expectedCount);
+        if (import.meta.env.DEV) console.info('[MailHistory]', JSON.stringify({
+          stage: 'received', provider: provider.providerType, source: 'server',
+          expected: expectedCount ?? null, received: messages.length,
+          drafts: messages.filter(message => message.is_draft).length,
+          unread: messages.filter(message => !message.is_read).length,
+        }));
+        return messages;
       } catch (error) {
         // The offline synchronizer currently stores Inbox conversations only.
         // Never substitute one of those records while browsing Archive or a
@@ -317,15 +327,29 @@ export function useMailConversation(
         const cached = folder === 'inbox' && !includeTrash && !isDraft
           ? await getOfflineConversation(accountId, conversationId)
           : null;
+        if (import.meta.env.DEV) console.info('[MailHistory]', JSON.stringify({
+          stage: 'fetch-failed', provider: provider.providerType,
+          source: cached ? 'offline-cache' : 'none',
+          expected: expectedCount ?? null, received: cached?.length ?? 0,
+        }));
         if (!cached) throw error;
         return cached;
       }
     },
     enabled: !!provider && !!conversationId,
     staleTime: 30 * 1000,
-    // Reuse a recently opened conversation immediately. Once stale, React
-    // Query still paints the cached data first and validates it in background.
-    refetchOnMount: true,
+    // A notification or offline fallback can leave a fresh but partial detail
+    // in the cache. Its age must not prevent loading the announced history.
+    // Complete conversations still use the normal freshness policy.
+    refetchOnMount: query => {
+      const partial = !isDraft && expectedCount !== undefined
+        && (query.state.data?.length ?? 0) < expectedCount;
+      if (import.meta.env.DEV) console.info('[MailHistory]', JSON.stringify({
+        stage: 'cache-check', provider: provider?.providerType,
+        expected: expectedCount ?? null, cached: query.state.data?.length ?? 0, partial,
+      }));
+      return partial ? 'always' : true;
+    },
     retry: 2,
     retryDelay: (attempt, error) => ewsRetryAt(error) === undefined
       ? Math.min(500 * 2 ** attempt, 2_000)

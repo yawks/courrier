@@ -35,6 +35,12 @@ In **Settings → Sources**, choose a sidebar icon for each mail account, import
 
 Mail search accepts **has:attachment**, suggested when typing **has**, to find messages with attached files in Gmail, Exchange/EWS, JMAP and IMAP. IMAP searches the selected folder (Inbox by default); its other structured search filters remain unsupported. CalDAV/Nextcloud provides calendars, not email search.
 
+### Deleted conversation history
+
+The **Deleted** badge becomes **Undelete** on hover or keyboard focus (directly visible on touchscreens). Clicking it restores only that message to Inbox, with a busy state and nearby error feedback; it does not restore the entire conversation.
+
+With Exchange/EWS, Gmail and JMAP, conversations distinguish active messages from messages still in Trash. **Show deleted messages** opens a separate, collapsible history with a Trash badge on each message. Bodies load only when a message is opened; viewing does not restore, move or automatically mark deleted messages as read. Permanently deleted messages cannot be retrieved. Courrier's current IMAP threads use mailbox-local identifiers, so cross-folder deleted history is not available for IMAP/SMTP; CalDAV/Nextcloud is calendar-only. This reader is shared by web, desktop and Android.
+
 Text attachments can be read directly in received messages and in the composer. Markdown and common source files open as syntax-highlighted source.
 
 ## Event availability and privacy

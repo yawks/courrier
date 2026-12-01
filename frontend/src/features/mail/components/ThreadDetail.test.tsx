@@ -15,7 +15,9 @@ vi.mock('./MessageBlockHeader', () => ({ MessageBlockHeader: ({ message, onToggl
 vi.mock('./EmailHtmlBody', () => ({ EmailHtmlBody: () => null }));
 vi.mock('./ICSInvitationCard', () => ({ ICSInvitationCard: () => null }));
 vi.mock('./MailComposer', () => ({ MailComposer: () => null }));
-vi.mock('./CollapsedMessagesBar', () => ({ CollapsedMessagesBar: () => null }));
+vi.mock('./CollapsedMessagesBar', () => ({ CollapsedMessagesBar: ({ messages, onExpand }: { messages: MailMessage[]; onExpand: () => void }) =>
+  <button data-history-count={messages.length} onClick={onExpand}>Previous messages</button>,
+}));
 vi.mock('./FolderPickerPopover', () => ({ FolderPickerPopover: () => null }));
 
 it('reads only opened blocks and leaves incoming messages collapsed and unread', async () => {
@@ -60,6 +62,14 @@ it('reads only opened blocks and leaves incoming messages collapsed and unread',
     expect(visible()).toEqual(['first-unread', 'already-read', 'last-unread']);
     await render([...history.slice(1), ...recent], false, 'short-history');
     expect(visible()).toHaveLength(7);
+    const completeHistory = Array.from({ length: 45 }, (_, i) => message(`cached-${i}`, true));
+    await render(completeHistory.slice(-1), false, 'late-history');
+    expect(container.querySelector('[data-history-count]')).toBeNull();
+    await render(completeHistory, false, 'late-history');
+    expect(visible()).toEqual(['cached-44']);
+    expect(container.querySelector('[data-history-count]')?.getAttribute('data-history-count')).toBe('44');
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-history-count]')!.click());
+    expect(visible()).toHaveLength(45);
     const readThread = ['a', 'middle', 'z'].map(id => message(id, true));
     await render(readThread, false, 'manual');
     await open('middle');
@@ -71,6 +81,49 @@ it('reads only opened blocks and leaves incoming messages collapsed and unread',
     await open('middle');
     await open('middle');
     expect(onMarkRead).toHaveBeenCalledWith([message('middle')]);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it('reveals deleted history only on request and does not automatically mark its messages as read', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {} });
+  const host = document.createElement('div'), root = createRoot(host), client = new QueryClient();
+  const makeMessage = (item_id: string) => ({
+    item_id, subject: 'Subject', is_read: false, body_loaded: true, body_html: '<p>Body</p>',
+    attachments: [], to_recipients: [], cc_recipients: [], date_time_received: '2026-12-01',
+  }) as unknown as MailMessage;
+  const onMarkRead = vi.fn();
+  const getDeletedThreadCount = vi.fn().mockResolvedValue(44);
+  const getDeletedThreadMessages = vi.fn().mockResolvedValue([makeMessage('deleted')]);
+  const provider = { accountId: 'account', getDeletedThreadCount, getDeletedThreadMessages } as unknown as NonNullable<ThreadDetailProps['provider']>;
+  const props = {
+    thread: { conversation_id: 'history', accountId: 'account', topic: 'Subject', message_count: 45 },
+    messages: [makeMessage('active')], provider, contacts: [], moveFolders: [], supportsSnooze: false,
+    onMarkRead, onToggleRead: vi.fn(),
+  } as unknown as ThreadDetailProps;
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><ThreadDetail {...props} /></QueryClientProvider>));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['mail', 'account', 'deleted-thread-count', 'history'] });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(host.querySelector('.mail-deleted-history__toggle')).not.toBeNull();
+    expect(getDeletedThreadMessages).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-message="deleted"]')).toBeNull();
+    onMarkRead.mockClear();
+    await act(async () => host.querySelector<HTMLButtonElement>('.mail-deleted-history__toggle')!.click());
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['mail', 'account', 'deleted-thread-messages', 'history'] });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(host.querySelector('[data-message="deleted"]')).not.toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-message="deleted"]')!.click());
+    expect(onMarkRead).not.toHaveBeenCalled();
+    expect(host.querySelector('.mail-deleted-history__toggle')?.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => host.querySelector<HTMLButtonElement>('.mail-deleted-history__toggle')!.click());
+    expect(host.querySelector('[data-message="deleted"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     client.clear();

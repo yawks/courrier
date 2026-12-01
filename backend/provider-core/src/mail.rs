@@ -2314,6 +2314,10 @@ pub async fn mail_get_thread_headers(
     expected_count: Option<usize>,
 ) -> Result<Vec<MailMessage>, String> {
     // Draft conversation IDs are item IDs rather than EWS ConversationIds.
+    static NEXT_HISTORY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let history_id = NEXT_HISTORY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    eprintln!("[EWS history] id={history_id} stage=start expected={expected_count:?} draft={} include_trash={} include_drafts={}",
+        is_draft.unwrap_or(false), include_trash.unwrap_or(false), include_drafts.unwrap_or(false));
     let ids_xml = if is_draft.unwrap_or(false) {
         format!("<m:GetItem><m:ItemShape>{}</m:ItemShape><m:ItemIds><t:ItemId Id=\"{}\"/></m:ItemIds></m:GetItem>", thread_header_shape(), conversation_id)
     } else {
@@ -2339,22 +2343,109 @@ pub async fn mail_get_thread_headers(
             thread_header_shape()
         )
     };
-    let xml = send(&access_token, &ids_xml).await?;
+    let xml = send(&access_token, &ids_xml).await.map_err(|error| {
+        eprintln!("[EWS history] id={history_id} stage=conversation_request_failed");
+        error
+    })?;
     let direct_items = is_draft.unwrap_or(false);
     let mut messages = parse_thread_headers(&xml, direct_items);
     let required = needs_thread_headers_fallback(&xml, direct_items);
+    eprintln!("[EWS history] id={history_id} stage=conversation_response nodes={} item_refs={} parsed={} fallback_required={required}",
+        xml_all_ns(&xml, "t:ConversationNode").len(),
+        xml_all_ns(&xml, "t:ItemId").len(), messages.len());
     if xml.contains("ResponseClass=\"Error\"") && !required {
         return Err(ews_err(&xml, "EWS error getting thread headers"));
     }
     if required || (!direct_items && messages.len() < expected_count.unwrap_or(0).min(50)) {
         // The conversation index may omit some or all items after a move.
-        match find_thread_headers(&access_token, &conversation_id, include_trash, include_drafts).await {
-            Ok(found) => merge_thread_headers(&mut messages, found),
-            Err(error) if required => return Err(error),
-            Err(_) => {} // Keep the usable conversation if the supplemental search fails.
+        eprintln!("[EWS history] id={history_id} stage=fallback_start");
+        match find_thread_headers(&access_token, &conversation_id, include_trash, include_drafts, history_id).await {
+            Ok(found) => {
+                eprintln!("[EWS history] id={history_id} stage=fallback_found received={}", found.len());
+                merge_thread_headers(&mut messages, found);
+            }
+            Err(error) => {
+                // Never log arbitrary error strings: server messages may contain
+                // mailbox addresses, item IDs or message data.
+                eprintln!("[EWS history] id={history_id} stage=fallback_failed required={required}");
+                if required { return Err(error); }
+            }
         }
     }
+    eprintln!("[EWS history] id={history_id} stage=complete expected={expected_count:?} returned={}", messages.len());
     Ok(messages)
+}
+
+async fn count_deleted_thread_items(access_token: &str, conversation_id: &str) -> Result<usize, String> {
+    let folder_id = get_distinguished_folder_id(access_token, "deleteditems")
+        .await
+        .ok_or_else(|| "Unable to resolve the Exchange deleted items folder".to_string())?;
+    let response = send(access_token, &deleted_thread_count_request(conversation_id, &folder_id)).await?;
+    if response.contains("ResponseClass=\"Error\"") {
+        return Err("Unable to count deleted conversation items".into());
+    }
+    parse_deleted_thread_count(&response)
+        .ok_or_else(|| "Missing deleted conversation count".into())
+}
+
+fn deleted_thread_count_request(conversation_id: &str, folder_id: &str) -> String {
+    format!(
+        r#"<m:FindItem Traversal="Shallow">
+  <m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape>
+  <m:IndexedPageItemView MaxEntriesReturned="1" Offset="0" BasePoint="Beginning"/>
+  <m:Restriction><t:IsEqualTo>
+    <t:FieldURI FieldURI="item:ConversationId"/>
+    <t:FieldURIOrConstant><t:Constant Value="{}"/></t:FieldURIOrConstant>
+  </t:IsEqualTo></m:Restriction>
+  <m:ParentFolderIds><t:FolderId Id="{}"/></m:ParentFolderIds>
+</m:FindItem>"#,
+        xml_escape(conversation_id), xml_escape(folder_id),
+    )
+}
+
+fn parse_deleted_thread_count(xml: &str) -> Option<usize> {
+    let root = xml_all_ns(xml, "m:RootFolder").into_iter().next()?;
+    // Only read the RootFolder opening tag, never an attribute on a child.
+    xml_attr(root.split('>').next()?, "TotalItemsInView")?.parse().ok()
+}
+
+pub async fn mail_get_deleted_thread_count(access_token: String, conversation_id: String) -> Result<usize, String> {
+    count_deleted_thread_items(&access_token, &conversation_id).await
+}
+
+/// Read only the deleted messages' envelopes, page by page. No restore/move and
+/// no message bodies: the reader fetches a body only when its row is opened.
+pub async fn mail_get_deleted_thread_headers(access_token: String, conversation_id: String) -> Result<Vec<MailMessage>, String> {
+    let folder_id = get_distinguished_folder_id(&access_token, "deleteditems")
+        .await.ok_or_else(|| "Unable to resolve the Exchange deleted items folder".to_string())?;
+    let mut messages = Vec::new();
+    let mut offset = 0usize;
+    loop {
+        let response = send(&access_token, &deleted_thread_headers_request(&conversation_id, &folder_id, offset)).await?;
+        if response.contains("ResponseClass=\"Error\"") {
+            return Err(ews_err(&response, "Unable to read deleted conversation history"));
+        }
+        let root = xml_all_ns(&response, "m:RootFolder").into_iter().next()
+            .ok_or_else(|| "Missing deleted conversation page".to_string())?;
+        let opening = root.split('>').next().unwrap_or_default();
+        let last = xml_attr(opening, "IncludesLastItemInRange").as_deref() == Some("true");
+        let page = parse_thread_headers(&response, true);
+        let page_len = page.len();
+        merge_thread_headers(&mut messages, page);
+        if last { return Ok(messages); }
+        let next = xml_attr(opening, "IndexedPagingOffset").and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(offset + page_len);
+        if next <= offset || page_len == 0 {
+            return Err("Deleted conversation pagination did not advance".into());
+        }
+        offset = next;
+    }
+}
+
+fn deleted_thread_headers_request(conversation_id: &str, folder_id: &str, offset: usize) -> String {
+    deleted_thread_count_request(conversation_id, folder_id)
+        .replace("<t:BaseShape>IdOnly</t:BaseShape>", thread_header_shape())
+        .replace("MaxEntriesReturned=\"1\" Offset=\"0\"", &format!("MaxEntriesReturned=\"50\" Offset=\"{offset}\""))
 }
 
 async fn find_thread_headers(
@@ -2362,8 +2453,13 @@ async fn find_thread_headers(
     conversation_id: &str,
     include_trash: Option<bool>,
     include_drafts: Option<bool>,
+    history_id: u64,
 ) -> Result<Vec<MailMessage>, String> {
-    let mut folders = find_mail_folder_ids(access_token).await?;
+    let mut folders = find_mail_folder_ids(access_token).await.map_err(|error| {
+        eprintln!("[EWS history] id={history_id} stage=folder_discovery_failed");
+        error
+    })?;
+    eprintln!("[EWS history] id={history_id} stage=folder_discovery folders={}", folders.len());
     for (name, include) in [
         ("deleteditems", include_trash.unwrap_or(false)),
         ("drafts", include_drafts.unwrap_or(false)),
@@ -2382,6 +2478,7 @@ async fn find_thread_headers(
         .map(|id| format!("<t:FolderId Id=\"{}\"/>", xml_escape(id)))
         .collect::<String>();
     let request = thread_headers_find_request(conversation_id, &parent_ids);
+    eprintln!("[EWS history] id={history_id} stage=fallback_request folders={}", folders.len());
     let found_xml = send(access_token, &request).await?;
     if found_xml.contains("ResponseClass=\"Error\"") {
         return Err(ews_err(&found_xml, "EWS error finding thread headers"));
@@ -3354,6 +3451,28 @@ mod outlook_schedule_tests {
     }
 
     use super::*;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn deleted_history_diagnostic_counts_without_requesting_mail_content() {
+        let request = deleted_thread_count_request("conversation&\"id", "deleted&\"folder");
+        assert!(request.contains("<t:BaseShape>IdOnly</t:BaseShape>"));
+        assert!(request.contains("MaxEntriesReturned=\"1\""));
+        assert!(request.contains("conversation&amp;&quot;id"));
+        assert!(request.contains("deleted&amp;&quot;folder"));
+        assert!(!request.contains("Body"));
+        assert!(!request.contains("AdditionalProperties"));
+        assert_eq!(parse_deleted_thread_count(r#"<m:RootFolder TotalItemsInView="44"><t:Items/></m:RootFolder>"#), Some(44));
+        assert_eq!(parse_deleted_thread_count(r#"<RootFolder TotalItemsInView="0"><Items/></RootFolder>"#), Some(0));
+        assert_eq!(parse_deleted_thread_count(r#"<m:RootFolder><t:Message TotalItemsInView="44"/></m:RootFolder>"#), None);
+        assert_eq!(parse_deleted_thread_count("invalid"), None);
+        let page = deleted_thread_headers_request("conversation&\"id", "deleted&\"folder", 50);
+        assert!(page.contains("MaxEntriesReturned=\"50\" Offset=\"50\""));
+        assert!(page.contains("conversation&amp;&quot;id"));
+        assert!(page.contains("deleted&amp;&quot;folder"));
+        assert!(!page.contains("BodyType"));
+        assert!(page.contains("item:Subject"));
+    }
 
     #[test]
     fn partial_conversation_retains_latest_and_recovers_distinct_older_messages() {

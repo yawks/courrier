@@ -14,6 +14,9 @@ import { useNotificationOpening } from '../../../shared/platform/notificationOpe
 
 export interface MessageBlockProps {
   readonly message: MailMessage;
+  readonly onRestore?: (message: MailMessage) => void;
+  readonly restoring?: boolean;
+  readonly restoreError?: string;
   readonly quickReply?: boolean;
   readonly names?: ReadonlyMap<string, string>;
   readonly conversationId: string;
@@ -68,7 +71,7 @@ export function MessageBlock({
   onReply, onReplyAll, onForward, onNewToRecipients, onTrash, onToggleRead, onMarkRead,
   onPreviewAttachment, onDownloadAttachment, onGetAttachmentData, loadingAttachmentId,
   isInScheduledFolder = false, onScheduledSendCanceled,
-  onBodyReady, quickReply, names,
+  onBodyReady, quickReply, names, onRestore, restoring, restoreError,
 }: MessageBlockProps) {
   const { t } = useTranslation();
   const notificationOpening = useNotificationOpening();
@@ -253,6 +256,9 @@ export function MessageBlock({
         showHiddenContent={showHiddenContent}
         onToggleHiddenContent={() => setShowHiddenContent(value => !value)}
         message={message}
+        onRestore={onRestore}
+        restoring={restoring}
+        restoreError={restoreError}
         names={names}
         expanded={isExpanded}
         onToggleExpand={handleToggleExpand}
@@ -269,6 +275,7 @@ export function MessageBlock({
         }}
         provider={provider}
       />
+      {restoreError && <p className="mail-restore-error" role="alert">{restoreError}</p>}
 
       {isExpanded && <MailMessageSearch key={message.item_id} blockRef={blockRef} />}
 

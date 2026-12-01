@@ -836,6 +836,14 @@ pub async fn dispatch(command: &str, value: Value) -> CommandResult {
                 .await,
             )
         }
+        "mail_get_deleted_thread_count" => {
+            let a: EwsConversation = args(value)?;
+            output(crate::mail::mail_get_deleted_thread_count(a.access_token, a.conversation_id).await)
+        }
+        "mail_get_deleted_thread_headers" => {
+            let a: EwsConversation = args(value)?;
+            output(crate::mail::mail_get_deleted_thread_headers(a.access_token, a.conversation_id).await)
+        }
         "mail_get_thread_headers" => {
             let a: EwsHeaders = args(value)?;
             output(

@@ -12,6 +12,8 @@ import {
   Reply,
   ReplyAll,
   Trash2,
+  Undo2,
+  LoaderCircle,
 } from 'lucide-react';
 import { MouseEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +27,9 @@ import { OriginalMessageModal } from './OriginalMessageModal';
 // ── Props ──────────────────────────────────────────────────────────────────────
 
 interface MessageBlockHeaderProps {
+  readonly onRestore?: (message: MailMessage) => void;
+  readonly restoring?: boolean;
+  readonly restoreError?: string;
   readonly names?: ReadonlyMap<string, string>;
   readonly hasHiddenContent?: boolean;
   readonly showHiddenContent?: boolean;
@@ -121,12 +126,11 @@ function ActionsMenu({ message, onReply, onReplyAll, onForward, onNewToRecipient
           : <><Mail size={14} /><span>{t('mail.markRead', 'Mark as read')}</span></>}
       </button>
 
-      <div className="mail-actions-menu__separator" />
-
+      {!message.is_deleted && <><div className="mail-actions-menu__separator" />
       <button type="button" className="mail-actions-menu__item mail-actions-menu__item--danger"
         onClick={e => act(e, () => onTrash(message))}>
         <Trash2 size={14} /><span>{t('mail.delete', 'Delete')}</span>
-      </button>
+      </button></>}
     </div>
   );
 }
@@ -134,7 +138,7 @@ function ActionsMenu({ message, onReply, onReplyAll, onForward, onNewToRecipient
 // ── Component ──────────────────────────────────────────────────────────────────
 
 export function MessageBlockHeader({
-  message,
+  message, onRestore, restoring,
   expanded,
   onToggleExpand,
   onReply,
@@ -166,34 +170,46 @@ export function MessageBlockHeader({
   // Each action button stops propagation so the parent header's onClick
   // (which toggles expand/collapse) is not triggered.
   const sp = (e: MouseEvent) => e.stopPropagation();
+  const deletedBadge = message.is_deleted && (onRestore ? <span className="mail-restore-control">
+    <button type="button" className="mail-deleted-badge mail-deleted-badge--restore"
+      disabled={restoring} aria-busy={restoring}
+      aria-label={t('mail.reader.restoreToInbox')} title={t('mail.reader.restoreToInbox')}
+      onClick={event => { event.stopPropagation(); onRestore(message); }}>
+      {restoring ? <><LoaderCircle size={12} className="spin" aria-hidden="true" /><span>{t('mail.reader.restoring')}</span></> : <>
+        <span className="mail-deleted-badge__idle"><Trash2 size={12} aria-hidden="true" />{t('mail.reader.deleted')}</span>
+        <span className="mail-deleted-badge__action"><Undo2 size={12} aria-hidden="true" />{t('mail.reader.undelete')}</span>
+      </>}
+    </button>
+  </span> : <span className="mail-deleted-badge" title={t('mail.reader.deleted')}>
+    <Trash2 size={12} aria-hidden="true" /><span>{t('mail.reader.deleted')}</span>
+  </span>);
 
-  // ── Collapsed: compact single-row stacked card ────────────────────────────
+  // ── Collapsed: compact accordion row ──────────────────────────────────────
   if (!expanded) {
     return (
-      <button
-        type="button"
-        className="mail-message-block__header mail-message-block__header--compact"
-        onClick={onToggleExpand}
-      >
+      <div className="mail-message-block__header mail-message-block__header--compact" onClick={onToggleExpand}>
+        <button type="button" className="mail-message-block__expand-row"
+          aria-expanded={false} aria-label={`${fromLabel} ${formatDate(message.date_time_received)}`}
+          onClick={event => { event.stopPropagation(); onToggleExpand(); }} />
         <ContactAvatar
           email={message.from_email ?? sender}
           name={message.from_name ?? undefined}
           provider={provider}
-          size={38}
+          size={24}
           className="mail-message-block__avatar mail-message-block__avatar--small"
         />
         <span
           className="mail-message-block__from--compact"
         >
-          {fromLabel}
+          <span className="mail-message-block__sender-name">{fromLabel}</span>{deletedBadge}
         </span>
         <span className="mail-message-block__preview--collapsed">
-          {formatMailPreview(message.body_html || message.body_text || '', rules) || formatMailPreview(message.subject)}
+          {formatMailPreview(message.body_html || message.body_text || '', rules)}
         </span>
         {message.has_attachments && <Paperclip size={11} className="mail-message-block__clip" />}
         <span className="mail-message-block__date">{formatDate(message.date_time_received)}</span>
         <ChevronDown size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
-      </button>
+      </div>
     );
   }
 
@@ -216,8 +232,9 @@ export function MessageBlockHeader({
 
           {/* Row 1 — sender name (coloured) + date */}
           <div className="mail-message-block__row1">
-            <span className="mail-message-block__from">
-              {fromLabel}
+            <span className="mail-message-block__sender">
+              <span className="mail-message-block__from">{fromLabel}</span>
+              {deletedBadge}
             </span>
             <span className="mail-message-block__message-meta">
               {message.has_attachments && <Paperclip size={13} className="mail-message-block__clip" />}

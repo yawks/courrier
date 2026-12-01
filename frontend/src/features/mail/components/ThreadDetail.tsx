@@ -11,10 +11,12 @@ import {
   ShieldAlert,
   Trash2,
   ChevronLeft,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { ComposerRestoreData, MailAttachment, MailIdentity, MailMessage, MailThread } from '../types';
 import { MailComposer, MailComposerHandle } from './MailComposer';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { CollapsedMessagesBar } from './CollapsedMessagesBar';
 import { FolderPickerPopover } from './FolderPickerPopover';
@@ -22,6 +24,7 @@ import { MessageBlock } from './MessageBlock';
 import { avatarColor, decodeHtmlEntities, formatSnoozeDate, initials } from '../utils';
 import { archiveDestination, listSubject, readerName, readerPeople } from '../utils/threadPresentation';
 import { useTranslation } from 'react-i18next';
+import { useDeletedThreadHistory } from '../hooks/useDeletedThreadHistory';
 
 export interface ThreadDetailProps {
   readonly thread: MailThread;
@@ -75,6 +78,7 @@ export interface ThreadDetailProps {
   readonly initiallyExpandedMessageId?: string;
   readonly onInitialMessageReady?: () => void;
   readonly onBack?: () => void;
+  readonly isInDeletedFolder?: boolean;
 }
 
 const FR_DAYS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
@@ -111,7 +115,7 @@ export function ThreadDetail({
   onDeleteThread, onToggleThreadRead,
   supportsSnooze, onSnooze, snoozeUntil, isInSnoozedFolder, isInScheduledFolder, onScheduledSendCanceled, onUnsnooze,
   moveFolders, onMove, moveSources, moveSourceAccountId, onTransfer, isInSpamFolder, onMarkAsSpam, composerRef,
-  sourceLabel, sourceColor, initiallyExpandedMessageId, onInitialMessageReady, onBack,
+  sourceLabel, sourceColor, initiallyExpandedMessageId, onInitialMessageReady, onBack, isInDeletedFolder,
 }: ThreadDetailProps) {
   const { t } = useTranslation();
   const [snoozeOpen, setSnoozeOpen] = useState(false);
@@ -194,6 +198,47 @@ export function ThreadDetail({
   const firstVisibleIndex = messages.findIndex(message => !message.is_read
     || message.item_id === initialMessageRef.current.firstVisibleId || message.item_id === initiallyExpandedId);
   const groupedCount = !middleExpanded && firstVisibleIndex >= 5 ? firstVisibleIndex : 0;
+  const deletedHistory = useDeletedThreadHistory(provider, thread.conversation_id, !isInDeletedFolder && !messagesLoading);
+  const deletedCount = deletedHistory.supported ? deletedHistory.count.data ?? 0 : 0;
+  const deletedHistoryId = useId();
+  useEffect(() => {
+    if (import.meta.env.DEV) console.info('[MailHistory]', JSON.stringify({
+      stage: 'display', expected: thread.message_count, loaded: messages.length,
+      loading: !!messagesLoading, fetching: !!messagesFetching,
+      firstVisibleIndex, groupedCount, historyExpanded: middleExpanded,
+    }));
+  }, [thread.message_count, messages.length, messagesLoading, messagesFetching, firstVisibleIndex, groupedCount, middleExpanded]);
+
+  const renderMessage = (msg: MailMessage, deleted = false) => (
+    <MessageBlock
+      key={`${thread.accountId}:${thread.conversation_id}:${deleted ? 'deleted:' : ''}${msg.item_id}`}
+      message={msg}
+      onRestore={deleted ? message => void deletedHistory.restore?.(message) : undefined}
+      restoring={deletedHistory.pending.has(msg.item_id)}
+      restoreError={deletedHistory.restoreErrors[msg.item_id]
+        ? t(deletedHistory.restoreErrors[msg.item_id] === 'uncertain' ? 'mail.reader.restoreUncertain' : 'mail.reader.restoreFailed') : undefined}
+      names={names} quickReply={!deleted && quickReply && msg.item_id === lastMsg?.item_id}
+      conversationId={thread.conversation_id}
+      defaultExpanded={!deleted && msg.item_id === initiallyExpandedId}
+      scrollIntoViewOnMount={!deleted && msg.item_id === initialUnreadId}
+      currentUserEmail={currentUserEmail}
+      mailProviderType={mailProviderType}
+      provider={provider}
+      onReply={onReply}
+      onReplyAll={onReplyAll} onNewToRecipients={onNewToRecipients}
+      onForward={onForward}
+      onTrash={onTrash}
+      onToggleRead={onToggleRead}
+      onMarkRead={deleted || messagesFetching ? undefined : onMarkRead}
+      onPreviewAttachment={onPreviewAttachment}
+      onDownloadAttachment={onDownloadAttachment}
+      onGetAttachmentData={onGetAttachmentData}
+      loadingAttachmentId={loadingAttachmentId}
+      isInScheduledFolder={!deleted && isInScheduledFolder}
+      onScheduledSendCanceled={onScheduledSendCanceled}
+      onBodyReady={deleted ? undefined : onInitialMessageReady}
+    />
+  );
 
   return (
     <div className="mail-thread-detail">
@@ -378,7 +423,8 @@ export function ThreadDetail({
               return <span key={p.email || p.name} title={name} style={{ background: avatarColor(name) }}>{initials(name)}</span>;
             })}</span>
             <span>{people.slice(0, 3).map(p => readerName(p, names).split(/\s+/)[0]).join(', ')}
-              {people.length > 3 && ` +${people.length - 3}`} · {t('mail.reader.messages', { count: Math.max(thread.message_count || 0, messages.length) })}
+              {people.length > 3 && ` +${people.length - 3}`} · {t('mail.reader.messages', { count: Math.max((thread.message_count || 0) - deletedCount, messages.length) })}
+              {deletedCount > 0 && <> · {t('mail.reader.deletedCount', { count: deletedCount })}</>}
             </span>
           </div>}
           {sourceLabel && (
@@ -408,6 +454,45 @@ export function ThreadDetail({
       )}
 
       <div className="mail-thread-detail__messages">
+        {deletedHistory.pending.size > 0 && <p className="mail-restore-status" role="status" aria-busy="true">{t('mail.reader.restoring')}</p>}
+        {deletedHistory.restored > 0 && <p className="mail-restore-status" role="status">{t('mail.reader.restored')}</p>}
+        {deletedHistory.supported && !messagesLoading && (deletedHistory.count.isError || deletedCount > 0) && (
+          <section className="mail-deleted-history" aria-label={t('mail.reader.deletedHistory')}>
+            {deletedHistory.count.isError && <div className="mail-deleted-history__error" role="alert">
+              <span>{t('mail.reader.deletedCountError')}</span>
+              <button type="button" className="btn-ghost" disabled={deletedHistory.count.isFetching}
+                aria-busy={deletedHistory.count.isFetching}
+                onClick={() => void deletedHistory.count.refetch()}>{t('mail.reader.retryHistory')}</button>
+            </div>}
+            {deletedCount > 0 && <>
+              <button type="button" className="mail-deleted-history__toggle"
+                aria-expanded={deletedHistory.expanded}
+                aria-controls={deletedHistoryId}
+                onClick={deletedHistory.toggle}>
+                <Trash2 size={16} aria-hidden="true" />
+                <span>{t(deletedHistory.expanded ? 'mail.reader.hideDeleted' : 'mail.reader.showDeleted', { count: deletedCount })}</span>
+                {deletedHistory.expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+              </button>
+              {deletedHistory.expanded && <div id={deletedHistoryId} className="mail-deleted-history__content">
+                <p className="mail-deleted-history__help">{t('mail.reader.deletedReadOnly')}</p>
+                {deletedHistory.messages.isLoading && <p role="status">{t('mail.reader.loadingDeleted')}</p>}
+                {deletedHistory.messages.isError && <div className="mail-deleted-history__error" role="alert">
+                  <span>{t('mail.reader.deletedHistoryError')}</span>
+                  <button type="button" className="btn-ghost" disabled={deletedHistory.messages.isFetching}
+                    aria-busy={deletedHistory.messages.isFetching}
+                    onClick={() => void deletedHistory.messages.refetch()}>{t('mail.reader.retryHistory')}</button>
+                </div>}
+                {deletedHistory.messages.data && <>
+                  <span className="mail-deleted-history__status" role="status">{t('mail.reader.deletedLoaded', { count: deletedHistory.messages.data.length })}</span>
+                  <div className="mail-thread-detail__messages mail-deleted-history__messages">
+                    {deletedHistory.messages.data.filter(message => !deletedHistory.pending.has(message.item_id))
+                      .map(message => renderMessage(message, true))}
+                  </div>
+                </>}
+              </div>}
+            </>}
+          </section>
+        )}
         {messagesLoading && (
           <div className="mail-detail-empty">
             <RefreshCw size={32} strokeWidth={1.5} className="spin" style={{ opacity: 0.4 }} />
@@ -420,32 +505,7 @@ export function ThreadDetail({
               onExpand={() => setMiddleExpandedConversationId(thread.conversation_id)}
             />
         )}
-        {!messagesLoading && messages.slice(groupedCount).map((msg) => (
-          <MessageBlock
-            key={`${thread.accountId}:${thread.conversation_id}:${msg.item_id}`}
-            message={msg}
-            names={names} quickReply={quickReply && msg.item_id === lastMsg?.item_id}
-            conversationId={thread.conversation_id}
-            defaultExpanded={msg.item_id === initiallyExpandedId}
-            scrollIntoViewOnMount={msg.item_id === initialUnreadId}
-            currentUserEmail={currentUserEmail}
-            mailProviderType={mailProviderType}
-            provider={provider}
-            onReply={onReply}
-            onReplyAll={onReplyAll} onNewToRecipients={onNewToRecipients}
-            onForward={onForward}
-            onTrash={onTrash}
-            onToggleRead={onToggleRead}
-            onMarkRead={messagesFetching ? undefined : onMarkRead}
-            onPreviewAttachment={onPreviewAttachment}
-            onDownloadAttachment={onDownloadAttachment}
-            onGetAttachmentData={onGetAttachmentData}
-            loadingAttachmentId={loadingAttachmentId}
-            isInScheduledFolder={isInScheduledFolder}
-            onScheduledSendCanceled={onScheduledSendCanceled}
-            onBodyReady={onInitialMessageReady}
-          />
-        ))}
+        {!messagesLoading && messages.slice(groupedCount).map(msg => renderMessage(msg))}
 
         {(replyingTo || composerRestoreData) && (
           <div ref={composerAnchorRef} className="mail-thread-detail__composer-anchor">

@@ -122,6 +122,19 @@ export class EwsMailProvider implements MailProvider {
     };
   }
 
+  async getDeletedThreadCount(conversationId: string): Promise<number> {
+    return invoke<number>('mail_get_deleted_thread_count', { accessToken: await this.token(), conversationId });
+  }
+
+  async restoreMessage(itemId: string): Promise<void> {
+    await this.moveToFolder(itemId, 'inbox');
+  }
+
+  async getDeletedThreadMessages(conversationId: string): Promise<MailMessage[]> {
+    const messages = await invoke<MailMessage[]>('mail_get_deleted_thread_headers', { accessToken: await this.token(), conversationId });
+    return messages.map(message => ({ ...message, is_deleted: true, body_loaded: false }));
+  }
+
   async getRawMessageSource(itemId: string): Promise<string> {
     const accessToken = await this.token();
     return invoke<string>('mail_get_raw_message', { accessToken, itemId });

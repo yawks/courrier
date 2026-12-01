@@ -65,13 +65,28 @@ export class JmapMailProvider implements MailProvider {
     });
   }
 
-  async getThread(conversationId: string, _includeTrash = false, isDraft = false): Promise<MailMessage[]> {
+  async getThread(conversationId: string, includeTrash = false, isDraft = false): Promise<MailMessage[]> {
     const messages = await invoke<MailMessage[]>('jmap_get_thread', {
       // The draft editor needs the body before it mounts to restore its content.
-      config: { ...this.rustConfig, load_message_bodies: isDraft },
+      config: { ...this.rustConfig, load_message_bodies: isDraft, message_scope: includeTrash || isDraft ? 'all' : 'active' },
       conversationId,
     });
     return messages.map(message => ({ ...message, body_loaded: isDraft }));
+  }
+
+  async getDeletedThreadMessages(conversationId: string): Promise<MailMessage[]> {
+    const messages = await invoke<MailMessage[]>('jmap_get_thread', {
+      config: { ...this.rustConfig, load_message_bodies: false, message_scope: 'trash' }, conversationId,
+    });
+    return messages.map(message => ({ ...message, is_deleted: true, body_loaded: false }));
+  }
+
+  async getDeletedThreadCount(conversationId: string): Promise<number> {
+    return (await this.getDeletedThreadMessages(conversationId)).length;
+  }
+
+  async restoreMessage(itemId: string): Promise<void> {
+    await this.moveToFolder(itemId, 'inbox');
   }
 
   async getMessageContent(messageId: string, conversationId?: string) {

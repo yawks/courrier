@@ -1346,6 +1346,7 @@ export default function MailApp() {
               <ThreadDetail
                 key={`${selectedThread.accountId ?? selectedAccountId}:${selectedThread.conversation_id}`}
                 thread={selectedThread}
+                isInDeletedFolder={selectedFolder === 'deleteditems' || !!searchQuery}
                 onBack={closeMobileDetail}
                 initiallyExpandedMessageId={
                   notificationContext

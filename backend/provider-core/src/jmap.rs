@@ -47,6 +47,24 @@ fn single_email_id(thread_id: &str) -> Option<&str> {
     thread_id.strip_prefix(SINGLE_EMAIL_THREAD_PREFIX)
 }
 
+fn matches_message_scope(scope: &str, deleted: bool) -> bool {
+    match scope {
+        "active" => !deleted,
+        "trash" => deleted,
+        _ => true,
+    }
+}
+
+#[test]
+fn deleted_history_scope_never_mixes_deleted_and_active_messages() {
+    assert!(matches_message_scope("active", false));
+    assert!(!matches_message_scope("active", true));
+    assert!(matches_message_scope("trash", true));
+    assert!(!matches_message_scope("trash", false));
+    assert!(matches_message_scope("all", false));
+    assert!(matches_message_scope("all", true));
+}
+
 #[derive(Deserialize, Debug, Clone)]
 pub struct JmapConfig {
     pub email: String,
@@ -63,6 +81,9 @@ pub struct JmapConfig {
     pub load_message_bodies: bool,
     #[serde(default)]
     pub single_message_id: Option<String>,
+    /// Internal read scope for the conversation reader, never persisted.
+    #[serde(default)]
+    pub message_scope: Option<String>,
 }
 
 // ── Persistent client + folder-ID cache ──────────────────────────────────────
@@ -1111,11 +1132,18 @@ impl MailProvider for JmapProvider {
             return Err("JMAP message not found in thread".to_string());
         }
 
+        let scope = self.config.message_scope.as_deref().unwrap_or("all");
+        if !matches!(scope, "all" | "active" | "trash") {
+            return Err("Invalid JMAP conversation scope".into());
+        }
+        let trash_id = if scope != "all" {
+            get_folder_ids(&self.state, &client, &self.config).await?.get("deleteditems").cloned()
+        } else { None };
         let mut email_request = client.build();
         {
             let get_req = email_request.get_email();
             get_req.ids(email_ids.iter().map(|s| s.as_str()));
-            let properties = if self.config.load_message_bodies {
+            let mut properties = if self.config.load_message_bodies {
                 vec![
                     EmailProperty::Id,
                     EmailProperty::ThreadId,
@@ -1152,6 +1180,7 @@ impl MailProvider for JmapProvider {
                     EmailProperty::References,
                 ]
             };
+            properties.push(EmailProperty::MailboxIds);
             get_req.properties(properties);
             if self.config.load_message_bodies {
                 get_req
@@ -1186,6 +1215,8 @@ impl MailProvider for JmapProvider {
 
         let mut messages = Vec::new();
         for email in emails.list() {
+            let deleted = trash_id.as_ref().is_some_and(|id| email.mailbox_ids().iter().any(|mailbox| mailbox == id));
+            if !matches_message_scope(scope, deleted) { continue; }
             let body_text = email
                 .text_body()
                 .and_then(|b| b.first())
