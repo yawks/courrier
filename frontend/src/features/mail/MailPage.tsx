@@ -31,7 +31,8 @@ import { ComposerAttachment } from './providers/MailProvider';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { MailComposerHandle } from './components/MailComposer';
 import { MailSearchBar } from './components/MailSearchBar';
-import { MailSidebar } from './components/MailSidebar';
+import { MailSidebar, type FolderManagementRequest } from './components/MailSidebar';
+import { MailFolderManager } from './components/MailFolderManager';
 import { MailStatsModal } from "./components/MailStatsModal";
 import { MultiSelectionPanel } from "./components/MultiSelectionPanel";
 import { DeleteMessageConfirmation } from "./components/DeleteMessageConfirmation";
@@ -85,6 +86,7 @@ export default function MailApp() {
     allProviders,
   } = useMailPageLogic(threadFilter);
   const [draftToast, setDraftToast] = useState<{ label: string } | null>(null);
+  const [folderManagement, setFolderManagement] = useState<FolderManagementRequest | null>(null);
   const showDraftSaved = () => {
     const toast = { label: t('mail.draftSaved') };
     setDraftToast(toast);
@@ -1000,7 +1002,9 @@ export default function MailApp() {
                   </div>
                 )}
                 <MailSidebar
+                  onManageFolders={setFolderManagement}
                   unified={isAllMode}
+                  selectedAccountColor={allMailAccounts.find(account => account.id === selectedAccountId)?.color}
                   selectedFolderAccountId={selectedFolderAccountId}
                   selectedFolder={selectedFolder}
                   onSelectFolder={(folder, accountId) => {
@@ -1015,6 +1019,22 @@ export default function MailApp() {
                     ? allMailAccounts.some(account => mailCapabilitiesByAccount.get(account.id)?.scheduledSend.supported)
                     : mailCapabilitiesByAccount.get(selectedAccountId)?.scheduledSend.supported === true}
                 />
+                {folderManagement && <MailFolderManager
+                  accounts={allMailAccounts}
+                  providers={allProviders}
+                  initialAccountId={folderManagement.folder?.accountId ?? (isAllMode ? allMailAccounts[0]?.id ?? '' : selectedAccountId)}
+                  initialAction={folderManagement.action}
+                  initialFolder={folderManagement.folder}
+                  onClose={() => setFolderManagement(null)}
+                  onChanged={(accountId, folderId, remaining) => {
+                    const selectedWasRemoved = remaining && sidebarDynamicFolders.some(folder => folder.folder_id === selectedFolder)
+                      && !remaining.some(folder => folder.folder_id === selectedFolder);
+                    if ((selectedFolder === folderId || selectedFolder.startsWith(`${folderId}/`) || selectedFolder.startsWith(`${folderId}.`) || selectedWasRemoved)
+                      && (selectedFolderAccountId ?? selectedAccountId) === accountId) {
+                      selectFolder('inbox');
+                    }
+                  }}
+                />}
                 {contactBackfillStatus.state !== 'idle' && (
                   <div style={{ padding: '6px 12px', fontSize: 11, opacity: 0.65 }} title={contactBackfillStatus.error}>
                     {contactBackfillStatus.state === 'running' && t('mail.contactSync.running', {

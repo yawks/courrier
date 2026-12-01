@@ -33,6 +33,22 @@ struct ImapBase {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct FolderChange<C> {
+    config: C,
+    action: String,
+    folder_id: String,
+    name: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EwsFolderChange {
+    access_token: String,
+    action: String,
+    folder_id: String,
+    name: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ImapFolder {
     config: crate::imap::ImapConfig,
     folder: String,
@@ -710,6 +726,18 @@ pub async fn dispatch(command: &str, value: Value) -> CommandResult {
         "config_webdav_put" => {
             let a: ConfigWebDavPut = args(value)?;
             config_webdav_put(a).await
+        }
+        "imap_manage_folder" => {
+            let a: FolderChange<crate::imap::ImapConfig> = args(value)?;
+            output(crate::imap::imap_manage_folder(a.config, &a.action, &a.folder_id, &a.name).await)
+        }
+        "mail_manage_folder" => {
+            let a: EwsFolderChange = args(value)?;
+            output(crate::mail::mail_manage_folder(a.access_token, &a.action, &a.folder_id, &a.name).await)
+        }
+        "jmap_manage_folder" => {
+            let a: FolderChange<crate::jmap::JmapConfig> = args(value)?;
+            output(crate::jmap::jmap_manage_folder(jmap_state(), a.config, &a.action, &a.folder_id, &a.name).await)
         }
         "imap_list_folders" => {
             let a: ImapBase = args(value)?;

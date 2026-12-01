@@ -1,4 +1,43 @@
 /* ── Mail app ────────────────────────────────────── */
+.mail-folder-manager {
+  width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  box-sizing: border-box; margin: auto; padding: 0; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--bg); color: var(--text);
+  box-shadow: 0 16px 48px var(--shadow); overflow: auto;
+  font-size: calc(14px * var(--font-scale, 1));
+}
+.mail-folder-manager::backdrop { background: color-mix(in srgb, var(--text) 35%, transparent); }
+.mail-folder-manager__header { display: flex; align-items: center; gap: 10px; padding: 16px; border-bottom: 1px solid var(--border); }
+.mail-folder-manager__header h2 { flex: 1; min-width: 0; margin: 0; font-size: calc(16px * var(--font-scale, 1)); font-weight: 600; overflow-wrap: anywhere; }
+.mail-folder-manager__header .btn-ghost { min-height: 44px; min-width: 44px; }
+.mail-folder-manager__form { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.mail-folder-manager__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.mail-folder-manager__grid label { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-weight: 600; }
+.mail-folder-manager__wide { grid-column: 1 / -1; }
+.mail-folder-manager__grid input, .mail-folder-manager__grid select {
+  width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);
+  font-family: inherit; font-size: calc(14px * var(--font-scale, 1)); font-weight: 400;
+}
+.mail-folder-manager__grid input:focus-visible, .mail-folder-manager__grid select:focus-visible,
+.mail-folder-manager button:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 15%, transparent);
+}
+.mail-folder-manager__select { position: relative; display: block; min-width: 0; }
+.mail-folder-manager__select select { appearance: none; -webkit-appearance: none; padding-right: 36px; }
+.mail-folder-manager__select > svg { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.mail-folder-manager__help, .mail-folder-manager__warning, .mail-folder-manager__status { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.mail-folder-manager__help { color: var(--text-muted); font-size: calc(12px * var(--font-scale, 1)); }
+.mail-folder-manager__warning, .mail-folder-manager__danger { color: var(--danger); }
+.mail-folder-manager__actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+.mail-folder-manager__actions button { min-height: 44px; white-space: normal; }
+.mail-folder-manager__actions .mail-folder-manager__danger { margin-right: 12px; border: 1px solid var(--danger); }
+@media (max-width: 600px) {
+  .mail-folder-manager__grid { grid-template-columns: minmax(0, 1fr); }
+  .mail-folder-manager__form, .mail-folder-manager__header { padding: 12px; }
+  .mail-folder-manager__grid input, .mail-folder-manager__grid select { min-height: 48px; }
+}
 .welcome-screen { display: grid; min-height: 100dvh; grid-template-rows: auto 1fr auto; align-items: center; justify-items: center; gap: 0; padding: 0 24px max(24px, env(safe-area-inset-bottom)); background: var(--bg); }
 .welcome-brand { display: inline-flex; align-items: center; justify-content: center; gap: 10px; color: var(--text); font-size: calc(17px * var(--font-scale, 1)); font-weight: 700; letter-spacing: -0.02em; }
 .welcome-brand--top { align-self: start; padding-top: max(24px, env(safe-area-inset-top)); }
@@ -2757,10 +2796,69 @@
   color: var(--text-muted);
 }
 .mail-sidebar-chevron-open { transform: rotate(90deg); }
-.mail-folder-source-dot {
-  width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--primary);
+.mail-folders-header { display: flex; align-items: center; gap: 4px; padding: 8px 8px 2px; }
+.mail-sidebar .mail-folders-header .mail-sidebar-title { flex: 1; min-width: 0; margin: 0; padding: 0; }
+.mail-folders-header__toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px;
+  padding: 4px; border: 0; border-radius: 6px; background: transparent;
+  color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit;
+  text-align: left; cursor: pointer;
 }
-.mail-folder-main:has(.mail-folder-source-dot) { min-width: 0; }
+.mail-folders-header__toggle svg { flex: none; transition: transform 0.15s; }
+.mail-folder-action {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 28px; min-height: 32px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s, background 0.12s;
+}
+.mail-folders-header:hover > .mail-folder-action,
+.mail-folders-header:focus-within > .mail-folder-action,
+.mail-folder-row:hover > .mail-folder-action,
+.mail-folder-row:focus-within > .mail-folder-action,
+.mail-folder-action[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
+.mail-folder-action:hover, .mail-folders-header__toggle:hover { background: var(--bg-hover); color: var(--text); }
+.mail-folder-row .mail-folder-main { min-width: 0; }
+.mail-folder-row--actions { position: relative; }
+.mail-sidebar :is(.mail-folder-main, .mail-folder-btn) .mail-folder-account-icon {
+  flex: none; color: var(--mail-folder-account-color, var(--text-muted));
+}
+.mail-folder-action--overlay {
+  position: absolute; right: 0;
+  top: 50%; transform: translateY(-50%);
+}
+.mail-folder-row--branch .mail-folder-action--overlay { right: 28px; }
+.mail-folder-row--actions:hover .mail-folder-main,
+.mail-folder-row--actions:focus-within .mail-folder-main,
+.mail-folder-row--actions:has(.mail-folder-action[aria-expanded="true"]) .mail-folder-main { padding-right: 32px; }
+.mail-folder-action:focus-visible, .mail-folders-header__toggle:focus-visible, .mail-folder-menu button:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: -2px;
+}
+.mail-folder-menu {
+  position: fixed; z-index: 2000; display: flex; flex-direction: column;
+  width: min(220px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+  overflow-y: auto; box-sizing: border-box; padding: 4px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+  color: var(--text); box-shadow: 0 6px 20px var(--shadow);
+}
+.mail-folder-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px;
+  padding: 8px 10px; border: 0; border-radius: 4px; background: transparent;
+  color: inherit; font-family: inherit; font-size: calc(13px * var(--font-scale, 1));
+  text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.mail-folder-menu button svg { flex: none; }
+.mail-folder-menu button:hover, .mail-folder-menu button:focus { background: var(--bg-hover); }
+.mail-folder-menu .mail-folder-menu__danger { color: var(--danger); }
+.mail-folder-manager__context { display: flex; flex-direction: column; gap: 6px; margin: 0; overflow-wrap: anywhere; }
+.mail-folder-manager__context span { color: var(--text-muted); font-size: calc(12px * var(--font-scale, 1)); }
+@media (max-width: 700px), (hover: none), (pointer: coarse) {
+  .mail-folder-action { opacity: 1; pointer-events: auto; width: 44px; min-height: 44px; }
+  .mail-folders-header__toggle, .mail-folder-menu button { min-height: 44px; }
+  .mail-sidebar .mail-folder-row--actions .mail-folder-main { padding-right: 48px; }
+}
+.native-android .mail-folder-action { opacity: 1; pointer-events: auto; width: 44px; min-height: 48px; }
+.native-android .mail-folder-row--actions .mail-folder-main { padding-right: 48px; min-height: 48px; }
+.native-android .mail-folder-menu button { min-height: 48px; }
 .mail-compose-btn__main kbd {
   margin-inline-start: auto; background: color-mix(in srgb, currentColor 18%, transparent);
   padding: 2px 5px; border-radius: 4px; font: inherit; font-size: calc(11px * var(--font-scale, 1));

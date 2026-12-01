@@ -124,6 +124,8 @@ export interface MailProvider {
   /** Import an RFC 5322/MIME message into a folder. Used for cross-account transfers. */
   importRawMessage?(rawMessage: string, folderId: string): Promise<void>;
   listFolders(): Promise<MailFolder[]>;
+  /** Manage user folders (Gmail labels). System folders are protected. */
+  manageFolder?(action: 'create' | 'rename' | 'delete', folderId: string, name: string): Promise<void>;
   sendMail(params: SendMailParams): Promise<void>;
   getScheduledSend?(emailId: string): Promise<ScheduledSendInfo | null>;
   cancelScheduledSend?(submissionId: string): Promise<void>;

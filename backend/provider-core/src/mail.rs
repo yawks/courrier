@@ -595,8 +595,10 @@ impl MailProvider for EwsProvider {
 
         let folders_container = xml_content_ns(&xml, "t:Folders").unwrap_or_default();
 
+        let folder_nodes = xml_all_ns(&folders_container, "t:Folder");
+        let deleted_descendants = deleted_folder_descendants(&folder_nodes, deleteditems_id.as_deref());
         let mut folders = Vec::new();
-        for folder_xml in xml_all_ns(&folders_container, "t:Folder") {
+        for folder_xml in folder_nodes {
             let id_elem = folder_xml
                 .find("<t:FolderId ")
                 .or_else(|| folder_xml.find("<FolderId "))
@@ -605,6 +607,7 @@ impl MailProvider for EwsProvider {
                 Some(id) => id,
                 None => continue,
             };
+            if deleted_descendants.contains(&folder_id) { continue; }
 
             let display_name = xml_content_ns(&folder_xml, "t:DisplayName").unwrap_or_default();
             if display_name.is_empty() {
@@ -2243,8 +2246,57 @@ pub async fn mail_backfill_contacts(
     })
 }
 
+fn folder_element_attribute(xml: &str, tag: &str, attr: &str) -> Option<String> {
+    let start = xml.find(&format!("<t:{tag} ")).or_else(|| xml.find(&format!("<{tag} ")))?;
+    let end = xml[start..].find('>')? + start;
+    xml_attr(&xml[start..end], attr)
+}
+
+fn deleted_folder_descendants(nodes: &[String], deleted_id: Option<&str>) -> std::collections::HashSet<String> {
+    let mut hidden = std::collections::HashSet::new();
+    let Some(root) = deleted_id else { return hidden; };
+    hidden.insert(root.to_string());
+    loop {
+        let before = hidden.len();
+        for node in nodes {
+            if folder_element_attribute(node, "ParentFolderId", "Id").is_some_and(|id| hidden.contains(&id)) {
+                if let Some(id) = folder_element_attribute(node, "FolderId", "Id") { hidden.insert(id); }
+            }
+        }
+        if before == hidden.len() { break; }
+    }
+    hidden.remove(root);
+    hidden
+}
+
 pub async fn mail_list_folders(access_token: String) -> Result<Vec<MailFolder>, String> {
     EwsProvider::new(access_token).list_folders().await
+}
+
+pub async fn mail_manage_folder(access_token: String, action: &str, folder_id: &str, name: &str) -> Result<(), String> {
+    crate::mail_provider::validate_folder_change(action, name)?;
+    let body = if action == "create" {
+        format!(r#"<m:CreateFolder><m:ParentFolderId><t:DistinguishedFolderId Id="msgfolderroot"/></m:ParentFolderId><m:Folders><t:Folder><t:DisplayName>{}</t:DisplayName></t:Folder></m:Folders></m:CreateFolder>"#, xml_escape(name.trim()))
+    } else {
+        let folders = mail_list_folders(access_token.clone()).await?;
+        let folder = folders.iter().find(|f| f.folder_id == folder_id).ok_or("folder_not_found")?;
+        if crate::mail_provider::is_protected_folder(folder_id) || crate::mail_provider::is_protected_folder(&folder.display_name) {
+            return Err("folder_protected".into());
+        }
+        // Fetch a current ChangeKey for UpdateFolder, rather than overwriting stale state.
+        let xml = send(&access_token, &format!(r#"<m:GetFolder><m:FolderShape><t:BaseShape>AllProperties</t:BaseShape></m:FolderShape><m:FolderIds><t:FolderId Id="{}"/></m:FolderIds></m:GetFolder>"#, xml_escape(folder_id))).await?;
+        if xml.contains("ResponseClass=\"Error\"") { return Err(ews_err(&xml, "EWS get folder")); }
+        if action == "rename" {
+            let key = folder_element_attribute(&xml, "FolderId", "ChangeKey").ok_or("folder_missing_version")?;
+            format!(r#"<m:UpdateFolder><m:FolderChanges><t:FolderChange><t:FolderId Id="{}" ChangeKey="{}"/><t:Updates><t:SetFolderField><t:FieldURI FieldURI="folder:DisplayName"/><t:Folder><t:DisplayName>{}</t:DisplayName></t:Folder></t:SetFolderField></t:Updates></t:FolderChange></m:FolderChanges></m:UpdateFolder>"#, xml_escape(folder_id), xml_escape(&key), xml_escape(name.trim()))
+        } else {
+            // Move the folder and its contents to Deleted Items, never hard-delete.
+            format!(r#"<m:DeleteFolder DeleteType="MoveToDeletedItems"><m:FolderIds><t:FolderId Id="{}"/></m:FolderIds></m:DeleteFolder>"#, xml_escape(folder_id))
+        }
+    };
+    let xml = send(&access_token, &body).await?;
+    if xml.contains("ResponseClass=\"Error\"") { return Err(ews_err(&xml, "EWS folder operation")); }
+    Ok(())
 }
 
 pub async fn mail_list_threads(
@@ -3383,6 +3435,21 @@ fn xml_unescape_body(raw: &str) -> String {
 
 #[cfg(test)]
 mod outlook_schedule_tests {
+    #[test]
+    fn folder_management_parses_current_version_and_hides_deleted_subtrees() {
+        assert_eq!(super::folder_element_attribute(r#"<t:FolderId Id="id" ChangeKey="version"/>"#, "FolderId", "ChangeKey").as_deref(), Some("version"));
+        let nodes = [
+            r#"<t:FolderId Id="child"/><t:ParentFolderId Id="parent"/>"#,
+            r#"<t:FolderId Id="visible"/><t:ParentFolderId Id="root"/>"#,
+            r#"<FolderId Id="parent"/><ParentFolderId Id="trash"/>"#,
+        ].map(String::from);
+        let hidden = super::deleted_folder_descendants(&nodes, Some("trash"));
+        assert_eq!(hidden.len(), 2);
+        assert!(hidden.contains("child") && hidden.contains("parent"));
+        assert!(!hidden.contains("trash"));
+        assert!(super::deleted_folder_descendants(&nodes, None).is_empty());
+    }
+
     #[test]
     fn search_scopes_each_aqs_request_to_one_folder() {
         let folders: Vec<String> = (0..21)

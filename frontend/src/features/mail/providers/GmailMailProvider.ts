@@ -717,6 +717,25 @@ export class GmailMailProvider implements MailProvider {
 
   // ── Folders / labels ───────────────────────────────────────────────────────
 
+  async manageFolder(action: 'create' | 'rename' | 'delete', folderId: string, name: string): Promise<void> {
+    const token = await this.token();
+    if (action !== 'delete' && (!name.trim() || /[/\u0000-\u001f\u007f]/.test(name))) {
+      throw new Error('folder_invalid_name');
+    }
+    if (action === 'create') {
+      await this.gPost(token, '/users/me/labels', { name: name.trim(), labelListVisibility: 'labelShow', messageListVisibility: 'show' });
+      return;
+    }
+    const path = `/users/me/labels/${encodeURIComponent(folderId)}`;
+    const label = await this.gFetch<GmailLabel>(token, path);
+    if (label.type !== 'user') throw new Error('folder_protected');
+    const parent = label.name.includes('/') ? label.name.slice(0, label.name.lastIndexOf('/') + 1) : '';
+    await this.gFetch(token, path, {
+      method: action === 'rename' ? 'PATCH' : 'DELETE',
+      ...(action === 'rename' ? { body: JSON.stringify({ name: `${parent}${name.trim()}` }) } : {}),
+    });
+  }
+
   async listFolders(): Promise<MailFolder[]> {
     const token = await this.token();
     const res = await this.gFetch<{ labels?: GmailLabel[] }>(token, '/users/me/labels');

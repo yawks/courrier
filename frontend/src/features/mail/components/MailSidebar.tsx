@@ -1,11 +1,14 @@
 import { Link } from 'react-router-dom';
-import { Archive, Settings, CalendarClock, ChevronRight, Clock, FileText, Folder as FolderIcon, Inbox, Pencil, Send, ShieldAlert, Trash2 } from 'lucide-react';
+import { Archive, Settings, CalendarClock, ChevronRight, Clock, FileText, Folder as FolderIcon, Plus, Inbox, Pencil, Send, ShieldAlert, Trash2 } from 'lucide-react';
 import { Folder, MailFolder } from '../types';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { MailFolderMenu } from './MailFolderMenu';
+import { isManageableMailFolder } from '../utils/folderManagement';
 
 import { useTranslation } from 'react-i18next';
 
 export type DynamicFolderEntry = MailFolder & { accountId?: string; accountColor?: string; accountLabel?: string };
+export type FolderManagementRequest = { action: 'create' | 'rename' | 'delete'; folder?: DynamicFolderEntry };
 
 interface FolderNode {
   entry: DynamicFolderEntry;
@@ -17,6 +20,7 @@ interface FolderNode {
 interface MailSidebarProps {
   readonly unified: boolean;
   readonly selectedFolderAccountId?: string;
+  readonly selectedAccountColor?: string;
   readonly selectedFolder: Folder;
   readonly onSelectFolder: (f: Folder, accountId?: string) => void;
   readonly onCompose: () => void;
@@ -24,6 +28,7 @@ interface MailSidebarProps {
   /** The folders to display in the sidebar (excluding static ones). */
   readonly dynamicFolders: DynamicFolderEntry[];
   readonly supportsScheduledSend?: boolean;
+  readonly onManageFolders?: (request: FolderManagementRequest) => void;
 }
 
 function buildFolderTree(folders: DynamicFolderEntry[]): FolderNode[] {
@@ -67,11 +72,14 @@ function buildFolderTree(folders: DynamicFolderEntry[]): FolderNode[] {
     } else {
       // Implied parent – virtual node
       const parts = name.split('/');
+      const descendants = folders.filter(folder => folder.display_name.startsWith(`${name}/`));
+      const owners = new Set(descendants.map(folder => folder.accountId));
       const virtualEntry: DynamicFolderEntry = {
         folder_id: `__virtual__:${name}`,
         display_name: name,
         total_count: 0,
         unread_count: 0,
+        accountColor: owners.size === 1 ? descendants[0]?.accountColor : undefined,
       };
       nodeMap.set(name, { entry: virtualEntry, label: parts[parts.length - 1], children: [], isVirtual: true });
     }
@@ -113,6 +121,7 @@ function FolderTreeNode({
   expandedFolders,
   onToggleExpand,
   archive = false,
+  onManageFolders,
 }: {
   readonly unified: boolean;
   readonly selectedFolderAccountId?: string;
@@ -123,6 +132,7 @@ function FolderTreeNode({
   readonly expandedFolders: Set<string>;
   readonly onToggleExpand: (id: string) => void;
   readonly archive?: boolean;
+  readonly onManageFolders?: MailSidebarProps['onManageFolders'];
 }) {
   const { t } = useTranslation();
   const { entry, label, children, isVirtual } = node;
@@ -131,6 +141,7 @@ function FolderTreeNode({
   const isActive = selectedFolder === entry.folder_id && !isVirtual
     && (!unified || !selectedFolderAccountId || selectedFolderAccountId === entry.accountId);
   const source = unified && !isVirtual ? entry.accountLabel : undefined;
+  const canManage = !isVirtual && !archive && !!onManageFolders && isManageableMailFolder(entry);
 
   const handleMainClick = () => {
     if (isVirtual) {
@@ -143,16 +154,24 @@ function FolderTreeNode({
   return (
     <>
       <div
-        className={`mail-folder-row${isActive ? ' active' : ''}`}
-        style={{ paddingLeft: `${depth * 14}px` }}
+        className={`mail-folder-row${isActive ? ' active' : ''}${canManage ? ' mail-folder-row--actions' : ''}${hasChildren ? ' mail-folder-row--branch' : ''}`}
+        style={{
+          paddingLeft: `${depth * 14}px`,
+          '--mail-folder-account-color': archive ? undefined : entry.accountColor
+            ?? (isVirtual ? 'var(--mail-selected-account-color, var(--text-muted))' : 'var(--mail-selected-account-color, var(--primary))'),
+        } as CSSProperties}
       >
         <button className="mail-folder-main" onClick={handleMainClick}
-          title={source ? `${entry.display_name} · ${source}` : undefined}
+          title={source ? `${entry.display_name} · ${source}` : entry.display_name}
           aria-label={source ? `${entry.display_name} · ${source}` : undefined}>
-          {archive ? <Archive size={16} /> : <FolderIcon size={16} />}
+          {archive
+            ? <Archive size={16} aria-hidden="true" />
+            : <FolderIcon size={16} fill="currentColor" className="mail-folder-account-icon" aria-hidden="true" />}
           <span className="mail-folder-btn__name">{archive ? t('mail.sidebar.archive') : label}</span>
-          {source && <span className="mail-folder-source-dot" aria-hidden="true" style={{ backgroundColor: entry.accountColor }} />}
         </button>
+        {canManage && onManageFolders && <MailFolderMenu
+          name={source ? `${entry.display_name} · ${source}` : entry.display_name}
+          onAction={action => onManageFolders({ action, folder: entry })} />}
         {hasChildren && (
           <button
             className="mail-folder-chevron"
@@ -178,6 +197,7 @@ function FolderTreeNode({
           onSelectFolder={onSelectFolder}
           expandedFolders={expandedFolders}
           onToggleExpand={onToggleExpand}
+          onManageFolders={onManageFolders}
         />
       ))}
     </>
@@ -186,17 +206,20 @@ function FolderTreeNode({
 
 export function MailSidebar({
   unified, selectedFolderAccountId,
+  selectedAccountColor,
   selectedFolder,
   onSelectFolder,
   onCompose,
   folderUnreadCounts = {},
   dynamicFolders,
   supportsScheduledSend = false,
+  onManageFolders,
 }: MailSidebarProps) {
   const { t } = useTranslation();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [showFolders, setShowFolders] = useState(false);
   const navRef = useRef<HTMLElement>(null);
+  const folderListId = useId();
 
   useEffect(() => {
     const el = navRef.current;
@@ -243,10 +266,12 @@ export function MailSidebar({
     key={`${node.entry.accountId ?? ''}:${node.entry.folder_id}`} node={node} depth={0} archive={archive}
     unified={unified} selectedFolderAccountId={selectedFolderAccountId}
     selectedFolder={selectedFolder} onSelectFolder={onSelectFolder}
-    expandedFolders={expandedFolders} onToggleExpand={handleToggleExpand} />;
+    expandedFolders={expandedFolders} onToggleExpand={handleToggleExpand} onManageFolders={onManageFolders} />;
 
   return (
-    <nav className="mail-sidebar" ref={navRef}>
+    <nav className="mail-sidebar" ref={navRef} style={{
+      '--mail-selected-account-color': unified ? undefined : selectedAccountColor ?? 'var(--primary)',
+    } as CSSProperties}>
       <div className="mobile-drawer-content">
       <button className="mail-compose-btn" onClick={onCompose} aria-keyshortcuts="C">
         <span className="mail-compose-btn__main">
@@ -260,13 +285,24 @@ export function MailSidebar({
       {staticFolders.map(row)}
       {archives.map(node => treeRow(node, true))}
       <div className="mail-sidebar-secondary">{secondaryFolders.map(row)}</div>
-      {folders.length > 0 && <>
-        <h3 className="mail-sidebar-title">{t('mail.sidebar.folders')}</h3>
-        <button className="mail-folder-btn" aria-expanded={showFolders} onClick={() => setShowFolders(!showFolders)}>
-          <ChevronRight size={15} className={showFolders ? 'mail-sidebar-chevron-open' : ''} />
-          {showFolders ? t('mail.sidebar.hide') : t('mail.sidebar.other', { count: folders.length })}
-        </button>
-        {showFolders && buildFolderTree(folders).map(node => treeRow(node))}
+      {(folders.length > 0 || onManageFolders) && <>
+        <div className="mail-folders-header">
+          <h3 className="mail-sidebar-title">
+            <button type="button" className="mail-folders-header__toggle" aria-expanded={showFolders}
+              aria-controls={folderListId} onClick={() => setShowFolders(value => !value)}>
+              <ChevronRight size={14} aria-hidden="true" className={showFolders ? 'mail-sidebar-chevron-open' : ''} />
+              <span>{t('mail.sidebar.folders')}</span>
+            </button>
+          </h3>
+          {onManageFolders && <button type="button" className="mail-folder-action"
+            aria-label={t('folderManager.create')} title={t('folderManager.create')}
+            onClick={() => onManageFolders({ action: 'create' })}>
+            <Plus size={16} aria-hidden="true" />
+          </button>}
+        </div>
+        <div id={folderListId} hidden={!showFolders}>
+          {buildFolderTree(folders).map(node => treeRow(node))}
+        </div>
       </>}
       </div>
       <Link className="mobile-drawer-settings" to="/config">

@@ -1,5 +1,23 @@
 use serde::{Deserialize, Serialize};
 
+pub fn validate_folder_change(action: &str, name: &str) -> Result<(), String> {
+    if !matches!(action, "create" | "rename" | "delete") {
+        return Err("folder_invalid_action".into());
+    }
+    if action != "delete" && (name.trim().is_empty() || name.chars().any(|c| c.is_control() || c == '/')) {
+        return Err("folder_invalid_name".into());
+    }
+    Ok(())
+}
+
+pub fn is_protected_folder(name: &str) -> bool {
+    matches!(name.to_lowercase().as_str(),
+        "inbox" | "sent" | "sentitems" | "sent items" | "drafts" | "trash" | "deleteditems" |
+        "deleted items" | "junk" | "junkemail" | "spam" | "snoozed" | "scheduled" |
+        "archive" | "archives" | "outbox" | "boîte de réception" | "brouillons" |
+        "envoyés" | "éléments envoyés" | "corbeille" | "éléments supprimés" | "indésirables")
+}
+
 // ── Canonical shared types ─────────────────────────────────────────────────────
 
 #[derive(Serialize, Debug, Clone)]
@@ -116,6 +134,21 @@ pub fn search_folder_key(folder: &str) -> &str {
 #[cfg(test)]
 mod search_folder_tests {
     use super::search_folder_key;
+
+    #[test]
+    fn folder_management_validates_names_and_protects_system_folders() {
+        for name in ["", "  ", "Parent/Child", "name\r\ninjection", "bad\u{7f}"] {
+            assert!(super::validate_folder_change("create", name).is_err());
+            assert!(super::validate_folder_change("rename", name).is_err());
+        }
+        assert!(super::validate_folder_change("create", "Équipe & clients").is_ok());
+        assert!(super::validate_folder_change("delete", "").is_ok());
+        assert!(super::validate_folder_change("invalid", "Clients").is_err());
+        for name in ["INBOX", "Drafts", "Corbeille", "Snoozed", "Archive"] {
+            assert!(super::is_protected_folder(name));
+        }
+        assert!(!super::is_protected_folder("Clients"));
+    }
 
     #[test]
     fn resolves_aliases_and_preserves_provider_ids() {

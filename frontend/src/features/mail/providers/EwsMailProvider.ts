@@ -63,6 +63,10 @@ export class EwsMailProvider implements MailProvider {
     return t;
   }
 
+  async manageFolder(action: 'create' | 'rename' | 'delete', folderId: string, name: string): Promise<void> {
+    await invoke('mail_manage_folder', { accessToken: await this.token(), action, folderId, name });
+  }
+
   async listThreads(folder: string, maxCount = 50, offset = 0): Promise<MailThread[]> {
     const accessToken = await this.token();
     return invoke<MailThread[]>('mail_list_threads', { accessToken, folder, maxCount, offset, userEmail: this.userEmail || null });

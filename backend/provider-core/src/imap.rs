@@ -654,7 +654,7 @@ impl MailProvider for ImapProvider {
             let folder_name = name.name().to_string();
             folders.push(MailFolder {
                 folder_id: folder_name.clone(),
-                display_name: folder_name,
+                display_name: decode_mailbox_name(&name.delimiter().map(|d| folder_name.replace(d, "/")).unwrap_or(folder_name)),
                 total_count: 0,
                 unread_count: 0,
             });
@@ -1485,6 +1485,102 @@ pub async fn imap_list_folders(config: ImapConfig) -> Result<Vec<MailFolder>, St
     ImapProvider::new(config).list_folders().await
 }
 
+// IMAP4rev1 mailbox names use modified UTF-7, not the UTF-8 of form inputs.
+fn encode_mailbox_name(name: &str) -> String {
+    let mut result = String::new();
+    let mut non_ascii = Vec::new();
+    let flush = |bytes: &mut Vec<u8>, output: &mut String| {
+        if !bytes.is_empty() {
+            output.push('&');
+            output.push_str(&BASE64.encode(&*bytes).trim_end_matches('=').replace('/', ","));
+            output.push('-');
+            bytes.clear();
+        }
+    };
+    for ch in name.chars() {
+        if (' '..='~').contains(&ch) {
+            flush(&mut non_ascii, &mut result);
+            result.push(ch);
+            if ch == '&' { result.push('-'); }
+        } else {
+            for unit in ch.encode_utf16(&mut [0; 2]) {
+                non_ascii.extend_from_slice(&unit.to_be_bytes());
+            }
+        }
+    }
+    flush(&mut non_ascii, &mut result);
+    result
+}
+
+fn decode_mailbox_name(name: &str) -> String {
+    let mut result = String::new();
+    let mut remaining = name;
+    while let Some(start) = remaining.find('&') {
+        result.push_str(&remaining[..start]);
+        let Some(end) = remaining[start + 1..].find('-').map(|end| end + start + 1) else {
+            result.push_str(&remaining[start..]);
+            return result;
+        };
+        let encoded = &remaining[start + 1..end];
+        if encoded.is_empty() {
+            result.push('&');
+        } else {
+            let mut base64 = encoded.replace(',', "/");
+            while base64.len() % 4 != 0 { base64.push('='); }
+            let decoded = BASE64.decode(base64).ok().filter(|bytes| bytes.len() % 2 == 0)
+                .and_then(|bytes| String::from_utf16(&bytes.chunks_exact(2)
+                    .map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect::<Vec<_>>()).ok());
+            result.push_str(decoded.as_deref().unwrap_or(&remaining[start..=end]));
+        }
+        remaining = &remaining[end + 1..];
+    }
+    result.push_str(remaining);
+    result
+}
+
+pub async fn imap_manage_folder(config: ImapConfig, action: &str, folder_id: &str, name: &str) -> Result<(), String> {
+    use crate::mail_provider::{is_protected_folder, validate_folder_change};
+    validate_folder_change(action, name)?;
+    let mut session = get_imap_session(&config).await?;
+    let names = session.list(Some(""), Some("*")).await
+        .map_err(|e| format!("IMAP list: {e}"))?
+        .collect::<Vec<_>>().await.into_iter().collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("IMAP list: {e}"))?;
+    let target = names.iter().find(|f| f.name() == folder_id);
+    let delimiter = target.and_then(|f| f.delimiter())
+        .or_else(|| names.iter().find_map(|f| f.delimiter()));
+    if action != "delete" && delimiter.is_some_and(|d| name.contains(d)) {
+        return Err("folder_invalid_name".into());
+    }
+    if action == "create" {
+        session.create(encode_mailbox_name(name.trim())).await.map_err(|e| format!("IMAP create: {e}"))?;
+    } else {
+        let target = target.ok_or("folder_not_found")?;
+        // SPECIAL-USE extensions are also represented as extension attributes.
+        let special = target.attributes().iter().any(|a| {
+            let attr = format!("{a:?}").to_lowercase();
+            ["inbox", "sent", "draft", "trash", "junk", "archive", "all", "flagged"]
+                .iter().any(|role| attr.contains(role))
+        });
+        let leaf = delimiter.and_then(|d| folder_id.rsplit_once(d).map(|(_, leaf)| leaf)).unwrap_or(folder_id);
+        if is_protected_folder(folder_id) || is_protected_folder(leaf) || special {
+            return Err("folder_protected".into());
+        }
+        if action == "rename" {
+            let parent = delimiter.and_then(|d| folder_id.rsplit_once(d).map(|(p, _)| format!("{p}{d}"))).unwrap_or_default();
+            session.rename(folder_id, format!("{parent}{}", encode_mailbox_name(name.trim()))).await
+                .map_err(|e| format!("IMAP rename: {e}"))?;
+        } else {
+            let status = session.status(folder_id, "(MESSAGES)").await.map_err(|e| format!("IMAP status: {e}"))?;
+            if status.exists != 0 || delimiter.is_some_and(|d| names.iter().any(|f| f.name().starts_with(&format!("{folder_id}{d}")))) {
+                return Err("folder_not_empty".into());
+            }
+            session.delete(folder_id).await.map_err(|e| format!("IMAP delete: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn imap_save_draft(
     config: ImapConfig,
     folder: String,
@@ -1728,6 +1824,17 @@ pub async fn imap_get_attachment_data(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn folder_management_encodes_imap_unicode_and_ampersands() {
+        for name in ["Clients", "Équipe & clients", "日本語", "Projet 🚀"] {
+            let wire = super::encode_mailbox_name(name);
+            assert!(wire.is_ascii());
+            assert_eq!(super::decode_mailbox_name(&wire), name);
+        }
+        assert_eq!(super::encode_mailbox_name("Équipe"), "&AMk-quipe");
+        assert_eq!(super::encode_mailbox_name("A&B"), "A&-B");
+        assert_eq!(super::decode_mailbox_name("bad&!invalid-"), "bad&!invalid-");
+    }
     use super::{decode_body_section, BodySection};
 
     #[test]

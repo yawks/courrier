@@ -23,6 +23,12 @@ Focus an empty mail or event search field to rerun a recent search. Each keeps i
 
 Pasting plain-text Markdown into the mail editor automatically formats headings, bold, italics, lists, quotes, links and code. Existing rich HTML clipboard content keeps its formatting; Ctrl/Cmd+Shift+V pastes literal text instead. This behavior is shared across web, desktop and Android, independently of the mail provider.
 
+### Mail folders
+
+Use **+** beside the mail sidebar’s **Folders** heading to create a folder at the account root; the chevron before the heading shows or hides the folder list. A folder’s **⋮** menu offers rename and confirmed deletion, targeting that folder’s account even in the unified inbox. Actions appear on hover or keyboard focus, and remain visible on mobile. This interface is shared by web, Tauri and Android for Gmail, Exchange/EWS, IMAP/SMTP and JMAP; system folders are protected.
+
+Gmail manages labels: removing one keeps its emails. Exchange moves deleted folders and their contents to Deleted Items. IMAP and JMAP deletion is limited to empty folders without subfolders; move their contents first. Server permissions still apply. CalDAV/Nextcloud is calendar-only.
+
 ### Automatic mail drafts
 
 Leaving a mail editor saves a draft when its body still contains authored text. Automatic signatures, quoted history and text that has been completely erased do not trigger a save. This applies to new messages, replies and forwards when switching conversations, folders or accounts, starting another composition, or returning to the message list. Sending and explicitly discarding a composition do not create an extra draft. A confirmation toast appears only after the server confirms the save.

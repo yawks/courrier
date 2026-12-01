@@ -131,6 +131,10 @@ export class JmapMailProvider implements MailProvider {
     });
   }
 
+  async manageFolder(action: 'create' | 'rename' | 'delete', folderId: string, name: string): Promise<void> {
+    await invoke('jmap_manage_folder', { config: this.rustConfig, action, folderId, name });
+  }
+
   async listFolders(): Promise<MailFolder[]> {
     return invoke<MailFolder[]>('jmap_list_folders', {
       config: this.rustConfig,

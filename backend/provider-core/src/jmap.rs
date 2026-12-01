@@ -2004,6 +2004,34 @@ impl MailProvider for JmapProvider {
 
 // ── Public provider operations ────────────────────────────────────────────────
 
+pub async fn jmap_manage_folder(state: &Arc<JmapClientState>, config: JmapConfig, action: &str, folder_id: &str, name: &str) -> Result<(), String> {
+    crate::mail_provider::validate_folder_change(action, name)?;
+    let client = get_client(state, &config).await?;
+    if action == "create" {
+        client.mailbox_create(name.trim(), None::<String>, Role::None).await.map_err(|e| e.to_string())?;
+    } else {
+        let mut request = client.build();
+        request.get_mailbox();
+        let mut response = request.send().await.map_err(|e| e.to_string())?;
+        let mailboxes = response.method_response_by_pos(0).unwrap_get_mailbox().map_err(|e| e.to_string())?;
+        let mailbox = mailboxes.list().iter().find(|mailbox| mailbox.id() == Some(folder_id)).ok_or("folder_not_found")?;
+        if mailbox.role() != Role::None || crate::mail_provider::is_protected_folder(mailbox.name().unwrap_or_default()) {
+            return Err("folder_protected".into());
+        }
+        if action == "rename" {
+            client.mailbox_rename(folder_id, name.trim()).await.map_err(|e| e.to_string())?;
+        } else {
+            if mailbox.total_emails() != 0 || mailboxes.list().iter().any(|child| child.parent_id() == Some(folder_id)) {
+                return Err("folder_not_empty".into());
+            }
+            // Never enable onDestroyRemoveEmails: a concurrent delivery must not lose mail.
+            client.mailbox_destroy(folder_id, false).await.map_err(|e| e.to_string())?;
+        }
+    }
+    state.folder_ids.lock().await.remove(&account_key(&config));
+    Ok(())
+}
+
 pub async fn jmap_list_folders(
     state: &Arc<JmapClientState>,
     config: JmapConfig,

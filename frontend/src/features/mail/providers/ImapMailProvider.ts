@@ -115,6 +115,10 @@ export class ImapMailProvider implements MailProvider {
     };
   }
 
+  async manageFolder(action: 'create' | 'rename' | 'delete', folderId: string, name: string): Promise<void> {
+    await invoke('imap_manage_folder', { config: this.getBackendConfig(), action, folderId, name });
+  }
+
   async listFolders(): Promise<MailFolder[]> {
     const folders = await invoke<MailFolder[]>('imap_list_folders', {
       config: this.getBackendConfig(),
