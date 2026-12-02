@@ -417,25 +417,26 @@ export function ThreadDetail({
             {subject.external && <span className="mail-reader-type">{t('mail.threadType.external')}</span>}
             {subject.jira && <span className="mail-reader-type">{t('mail.threadType.jira')}</span>}
           </h2>
-          {people.length > 0 && <div className="mail-reader-people">
-            <span className="mail-reader-avatars" aria-hidden="true">{people.slice(0, 5).map(p => {
+          {(people.length > 0 || sourceLabel) && <div className="mail-reader-people">
+            {people.length > 0 && <><span className="mail-reader-avatars" aria-hidden="true">{people.slice(0, 5).map(p => {
               const name = readerName(p, names);
               return <span key={p.email || p.name} title={name} style={{ background: avatarColor(name) }}>{initials(name)}</span>;
             })}</span>
-            <span>{people.slice(0, 3).map(p => readerName(p, names).split(/\s+/)[0]).join(', ')}
+            <span className="mail-reader-people__summary">{people.slice(0, 3).map(p => readerName(p, names).split(/\s+/)[0]).join(', ')}
               {people.length > 3 && ` +${people.length - 3}`} · {t('mail.reader.messages', { count: Math.max((thread.message_count || 0) - deletedCount, messages.length) })}
               {deletedCount > 0 && <> · {t('mail.reader.deletedCount', { count: deletedCount })}</>}
-            </span>
+            </span></>}
+            {sourceLabel && (
+              <span
+                className="mail-thread-detail__source"
+                title={sourceLabel}
+                style={{ '--source-color': sourceColor ?? 'var(--primary)' } as React.CSSProperties}
+              >
+                <span className="mail-thread-detail__source-dot" style={{ background: sourceColor }} />
+                {sourceLabel}
+              </span>
+            )}
           </div>}
-          {sourceLabel && (
-            <span
-              className="mail-thread-detail__source"
-              style={{ '--source-color': sourceColor ?? 'var(--primary)' } as React.CSSProperties}
-            >
-              <span className="mail-thread-detail__source-dot" style={{ background: sourceColor }} />
-              {sourceLabel}
-            </span>
-          )}
         </div>
       </div>
 
