@@ -152,7 +152,8 @@ export function useCalendarLogic() {
 
   const calendars = useMemo(() => DEMO_MODE ? DEMO_CALENDARS : realCalendars.map(cal =>
     readOnlyCalendarIds.includes(cal.id) ? { ...cal, readOnly: true } : cal), [realCalendars, readOnlyCalendarIds]);
-  const allEventsRaw = DEMO_MODE ? DEMO_EVENTS : [...icsEvents, ...googleEvents, ...ncEvents, ...ewsEvents];
+  const allEventsRaw = useMemo(() => DEMO_MODE ? DEMO_EVENTS : [...icsEvents, ...googleEvents, ...ncEvents, ...ewsEvents],
+    [icsEvents, googleEvents, ncEvents, ewsEvents]);
   const creation = useEventCreation(allEventsRaw);
   const optimisticCreated = creation.created;
   const events = useMemo(() => {

@@ -275,28 +275,33 @@ export default function CalendarPage() {
     prevTuiStylesRef.current = newMap;
   }, [tuiEvents]);
 
+  // Initial vertical position of the time grid: one hour before the earliest
+  // timed event of the range, or 08:00. Keyed by value, not by the events
+  // array identity, so re-renders and background syncs never move the grid
+  // while the user is scrolling it.
+  const autoScrollMinutes = useMemo(() => {
+    if (view === 'month' || searchQuery !== null) return null;
+    let earliest: number | null = null;
+    for (const ev of visibleEvents) {
+      if (ev.isAllday) continue;
+      const start = new Date(ev.start).getTime();
+      if (start < viewRange.start.getTime() || start > viewRange.end.getTime()) continue;
+      if (earliest === null || start < earliest) earliest = start;
+    }
+    if (earliest === null) return 8 * 60;
+    const d = new Date(earliest);
+    return Math.max(0, d.getHours() * 60 + d.getMinutes() - 60);
+  }, [visibleEvents, view, viewRange, searchQuery]);
+
   useEffect(() => {
-    if (view === 'month' || searchQuery !== null) return;
+    if (autoScrollMinutes === null) return;
     const timer = setTimeout(() => {
       const scrollPanel = document.querySelector('.toastui-calendar-panel.toastui-calendar-time') as HTMLElement | null;
       if (!scrollPanel) return;
-      const range = getViewRange(currentDate, view);
-      const timedEvents = visibleEvents.filter(ev =>
-        !ev.isAllday &&
-        new Date(ev.start) >= range.start &&
-        new Date(ev.start) <= range.end
-      );
-      const earliest = timedEvents.length > 0 ? timedEvents.reduce((min, ev) =>
-        new Date(ev.start) < new Date(min.start) ? ev : min
-      , timedEvents[0]) : null;
-      const d = earliest ? new Date(earliest.start) : null;
-      const targetMinutes = d
-        ? Math.max(0, d.getHours() * 60 + d.getMinutes() - 60)
-        : 8 * 60;
-      scrollPanel.scrollTop = (targetMinutes / (24 * 60)) * scrollPanel.scrollHeight;
+      scrollPanel.scrollTop = (autoScrollMinutes / (24 * 60)) * scrollPanel.scrollHeight;
     }, 100);
     return () => clearTimeout(timer);
-  }, [visibleEvents, view, currentDate, searchQuery, isMobile]);
+  }, [autoScrollMinutes, view, viewRange, isMobile]);
 
   const isWorkweek = view === 'workweek';
   const tuiView = isWorkweek ? 'week' : view;
